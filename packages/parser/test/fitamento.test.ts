@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseFitamentoPhrase, resolveFitaFromType } from '../src/fitamento.js';
+import { parseFitaBySideDimension, parseFitamentoPhrase, resolveFitaFromType } from '../src/fitamento.js';
 
 describe('parseFitamentoPhrase — "2 lados maior/menor" em algarismo, dentro de uma frase', () => {
   it.each([
@@ -198,5 +198,35 @@ describe('parseFitamentoPhrase — "revestimento" é fitamento', () => {
     ['sem revestimento', 'none-explicit'],
   ])('%s', (text, expected) => {
     expect(parseFitamentoPhrase(text)).toBe(expected);
+  });
+});
+
+describe('parseFitaBySideDimension — "Fita 1 lado 163": a medida diz qual lado leva a fita', () => {
+  it('uma borda do lado do comprimento', () => {
+    expect(parseFitaBySideDimension('Fita 1 lado 163.', 163, 55)).toEqual({ c1: true, c2: false, l1: false, l2: false });
+  });
+
+  it('uma borda do lado da largura', () => {
+    expect(parseFitaBySideDimension('Fita 1 lado 163.', 55, 163)).toEqual({ c1: false, c2: false, l1: true, l2: false });
+  });
+
+  it('dois lados da medida', () => {
+    expect(parseFitaBySideDimension('fitar 2 lados 219', 219, 55)).toEqual({ c1: true, c2: true, l1: false, l2: false });
+    expect(parseFitaBySideDimension('Fita dois lados de 55', 219, 55)).toEqual({ c1: false, c2: false, l1: true, l2: true });
+  });
+
+  it('aceita espaço a mais, vírgula decimal e "um lado" por extenso', () => {
+    expect(parseFitaBySideDimension('Fita  1 lado  50', 50, 55)).toEqual({ c1: true, c2: false, l1: false, l2: false });
+    expect(parseFitaBySideDimension('Fita em um lado de 219,5', 219.5, 39.7)).toEqual({ c1: true, c2: false, l1: false, l2: false });
+  });
+
+  it('peça quadrada: vale o comprimento', () => {
+    expect(parseFitaBySideDimension('Fita 1 lado 60', 60, 60)).toEqual({ c1: true, c2: false, l1: false, l2: false });
+  });
+
+  it('medida que não bate com a peça, ou frase sem medida, devolve null', () => {
+    expect(parseFitaBySideDimension('Fita 1 lado 999', 163, 55)).toBeNull();
+    expect(parseFitaBySideDimension('Fita 1 lado maior', 163, 55)).toBeNull();
+    expect(parseFitaBySideDimension('Fitar 4 lados', 163, 55)).toBeNull();
   });
 });

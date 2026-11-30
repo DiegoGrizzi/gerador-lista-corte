@@ -1273,3 +1273,32 @@ describe('analyzeText — quantidade na frente com espaçamento irregular e "mlm
     ]);
   });
 });
+
+describe('analyzeText — "Fita 1 lado 163": a medida diz qual lado leva a fita', () => {
+  const text = [
+    'MDF branco de 15 mm',
+    '02 peça 163 x 55.   Fita 1 lado 163.',
+    '03 peças. 50 x 55.  Fita 1 lado  50.',
+    '02 peças 219,5 x 55.   Fitar 4 lados',
+    '01 peça 230 x 48.          Fitar 1 lado 230.',
+    '02 peças 80 x 45',
+  ].join('\n');
+
+  it('põe a fita no lado da medida e não vira Função', () => {
+    const { pieces } = analyzeText(text, makeNextId());
+
+    expect(pieces.map((p) => [p.qtd, p.compr, p.larg, p.fita, p.funcao])).toEqual([
+      [2, 163, 55, { c1: true, c2: false, l1: false, l2: false }, ''],
+      [3, 50, 55, { c1: true, c2: false, l1: false, l2: false }, ''],
+      [2, 219.5, 55, { c1: true, c2: true, l1: true, l2: true }, ''],
+      [1, 230, 48, { c1: true, c2: false, l1: false, l2: false }, ''],
+      [2, 80, 45, { c1: false, c2: false, l1: false, l2: false }, ''],
+    ]);
+  });
+
+  it('a medida na largura leva a fita para o lado da largura', () => {
+    const { pieces } = analyzeText('MDF branco 15mm\n02 peça 55 x 163. Fita 1 lado 163', makeNextId());
+
+    expect(pieces[0]!.fita).toEqual({ c1: false, c2: false, l1: true, l2: false });
+  });
+});

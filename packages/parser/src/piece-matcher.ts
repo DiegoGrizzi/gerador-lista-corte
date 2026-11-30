@@ -355,6 +355,13 @@ export function buildPieceFromMatch(
     inlineThickness = null;
   }
 
+  // "1 lado de 405 e 1 lado de 1480" / "Fita 1 lado 163": a medida diz qual
+  // lado leva a fita. Tirado do sufixo ANTES de tudo, senão o "de 405" é lido
+  // como espessura (ver fitamento.ts).
+  const sidesInSuffix = parseFitaBySideDimension(suffix, comprimento, largura);
+  if (sidesInSuffix) suffix = sidesInSuffix.rest;
+  const fitaBySideDimension = sidesInSuffix?.fita ?? null;
+
   let inlineMentionedThickness: number | null = null;
   let funcao = '';
   let material = ctx.material;
@@ -430,9 +437,6 @@ export function buildPieceFromMatch(
     tailPhraseType = 'maior-um';
     assumedOneSideMajor = true;
   }
-
-  // "Fita 1 lado 163": a medida diz qual lado leva a fita (ver fitamento.ts).
-  const fitaBySideDimension = tailPhraseType ? null : parseFitaBySideDimension(fitaNote || suffix, comprimento, largura);
 
   let fitaType = null as RawPiece['fitaType'];
   let customFita = null as RawPiece['customFita'];

@@ -1360,3 +1360,27 @@ describe('analyzeText — nome do material sem o ponto nem o papel das peças', 
     expect(pieces[0]!.material).toBe('MDF nogueira asti 6mm');
   });
 });
+
+describe('analyzeText — "2 x 405 x 1480<tab>1 lado de 405 e 1 lado de 1480": fita pela medida, em duas partes', () => {
+  const text = [
+    '2 x 405 x 1480\t1 lado de 405 e 1 lado de 1480',
+    '1 x 450 x 2680\t2 lados de 450 e 2 lados de 2680',
+    '1 x 416 x 2610\t2 lados de 416 e 1 lado de 2610',
+    '1 x 170 x 2610\tSem fita',
+    '3 x 170 x 400\t1 lado de 170',
+    '1 x 55 x 1610\t1 lado de 1610',
+  ].join('\n');
+
+  it('lê a fita de cada lado pela medida, sem confundir o "de 405" com espessura', () => {
+    const { pieces } = analyzeText(text, makeNextId());
+
+    expect(pieces.map((p) => [p.qtd, p.compr, p.larg, p.thicknessMm, p.funcao, p.fita])).toEqual([
+      [2, 405, 1480, null, '', { c1: true, c2: false, l1: true, l2: false }],
+      [1, 450, 2680, null, '', { c1: true, c2: true, l1: true, l2: true }],
+      [1, 416, 2610, null, '', { c1: true, c2: true, l1: true, l2: false }],
+      [1, 170, 2610, null, '', { c1: false, c2: false, l1: false, l2: false }],
+      [3, 170, 400, null, '', { c1: true, c2: false, l1: false, l2: false }],
+      [1, 55, 1610, null, '', { c1: false, c2: false, l1: true, l2: false }],
+    ]);
+  });
+});

@@ -51,26 +51,49 @@ export function parseFitamentoPhrase(text: string): FitamentoType | null {
   return null;
 }
 
-/** "Fita 1 lado 163", "fitar 2 lados 219", "fita em um lado de 80": a medida diz QUAL lado leva a fita. */
-const FITA_SIDES_DIMENSION_RE =
-  /\bfit\w*\s+(?:em\s+)?(um|uma|1|dois|duas|2)\s+lados?\s+(?:de\s+|do\s+|da\s+)?(\d+(?:[.,]\d+)?)/i;
+/**
+ * Uma parte da fita por medida: "1 lado de 405", "2 lados 450", "Fita 1 lado
+ * 163", "e 1 lado de 1480". A palavra "fita" e o "e"/vírgula na frente são
+ * levados junto, para sumirem do que sobra da linha.
+ */
+const FITA_SIDES_PART_RE =
+  /(?:\bfit\w*\s+(?:em\s+)?)?(?:(?:\be\b|[,;])\s*)?\b(um|uma|1|dois|duas|2)\s+lados?\s+(?:d[eoa]\s+)?(\d+(?:[.,]\d+)?)(?![\d.,]\d)/gi;
 
 /**
  * Fita pela medida do lado: "Fita 1 lado 163" numa peça 163 x 55 = uma borda
- * do lado de 163 (o comprimento); "2 lados 55" = as duas bordas da largura.
- * Devolve null quando a frase não é desse tipo ou a medida não bate com o
- * comprimento nem com a largura da peça (nesse caso a pergunta de fita segue
- * para quem conferir). Peça quadrada: vale o comprimento.
+ * do lado de 163 (o comprimento); "2 lados 55" = as duas bordas da largura;
+ * "1 lado de 405 e 1 lado de 1480" = uma borda de cada. Devolve as bordas e o
+ * que sobra do texto sem essas frases. Devolve null quando não há frase desse
+ * tipo ou alguma medida não bate com o comprimento nem com a largura da peça
+ * (nesse caso a pergunta de fita segue para quem conferir). Peça quadrada: a
+ * primeira medida vale o comprimento e a segunda, a largura.
  */
-export function parseFitaBySideDimension(text: string, comprimento: number, largura: number): FitaState | null {
-  const match = FITA_SIDES_DIMENSION_RE.exec(text);
-  if (!match) return null;
-  const sides = /^(?:um|uma|1)$/i.test(match[1]!) ? 1 : 2;
-  const measure = Number(match[2]!.replace(',', '.'));
+export function parseFitaBySideDimension(
+  text: string,
+  comprimento: number,
+  largura: number,
+): { fita: FitaState; rest: string } | null {
   const close = (a: number, b: number): boolean => Math.abs(a - b) < 0.05;
-  if (close(measure, comprimento)) return { c1: true, c2: sides === 2, l1: false, l2: false };
-  if (close(measure, largura)) return { c1: false, c2: false, l1: true, l2: sides === 2 };
-  return null;
+  const fita: FitaState = { c1: false, c2: false, l1: false, l2: false };
+  let found = 0;
+  let valid = true;
+  const rest = text.replace(FITA_SIDES_PART_RE, (_all, count: string, measureText: string) => {
+    found++;
+    const sides = /^(?:um|uma|1)$/i.test(count) ? 1 : 2;
+    const measure = Number(measureText.replace(',', '.'));
+    if (close(measure, comprimento) && !fita.c1) {
+      fita.c1 = true;
+      fita.c2 = sides === 2;
+    } else if (close(measure, largura) && !fita.l1) {
+      fita.l1 = true;
+      fita.l2 = sides === 2;
+    } else {
+      valid = false;
+    }
+    return ' ';
+  });
+  if (found === 0 || !valid) return null;
+  return { fita, rest: rest.replace(/\(\s*\)/g, ' ').replace(/\s+/g, ' ').trim() };
 }
 
 /**

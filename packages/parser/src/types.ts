@@ -53,6 +53,8 @@ export interface HeaderInfo {
   material: string;
   fitamento: FitamentoType | null;
   thickness: number | null;
+  /** Papel das peças que a própria linha do material informa depois do nome ("MDF branco. Fundo.", "MDF Gianduia fundos"). */
+  funcao?: string;
 }
 
 /**

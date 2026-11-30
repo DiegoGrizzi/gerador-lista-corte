@@ -49,7 +49,7 @@ import {
 } from './fita-codes.js';
 import { parseFitaByDimensionLine, applyFitaByDimensionRules } from './fita-by-dimension.js';
 import type { FitaByDimensionRule } from './fita-by-dimension.js';
-import { classifyHeaderLine, extractAboveDeclaration, extractHeaderInfo } from './header.js';
+import { classifyHeaderLine, extractAboveDeclaration, extractHeaderInfo, splitFurnitureNumberPrefix } from './header.js';
 import {
   isMarkdownTableSeparatorLine,
   parseMarkdownTableHeader,
@@ -836,6 +836,8 @@ export function analyzeText(
     if (/mdf/i.test(line)) {
       const headerInfo = extractHeaderInfo(line);
       setNewMaterial(headerInfo.material, headerInfo.fitamento, headerInfo.thickness);
+      // "MDF de 06 mm branco. Fundo.": o que vem depois do nome é o papel das peças.
+      if (headerInfo.funcao) currentFuncao = headerInfo.funcao;
       return;
     }
 
@@ -858,6 +860,17 @@ export function analyzeText(
       // A palavra de acabamento depois da espessura ("Branco 6mm comum") faz
       // parte do nome do material.
       const finish = genericHeaderMatch[3] ? ' ' + genericHeaderMatch[3] : '';
+      // "Móvel 02 Gianduia de 15 mm": o móvel (com número) é o Complemento e o
+      // resto é o material.
+      const furniture = splitFurnitureNumberPrefix(genericHeaderMatch[1]!.trim());
+      if (furniture) {
+        const bareName = furniture.material.replace(/\s+d[eo]?$/i, '').trim();
+        const material = /\bmdf\b/i.test(bareName) || !/\bmdf\b/i.test(text) ? bareName : 'MDF ' + bareName;
+        setNewMaterial(material + finish, null, toNumber(genericHeaderMatch[2]!));
+        currentComplemento = furniture.complemento;
+        currentFuncao = '';
+        return;
+      }
       setNewMaterial(
         genericHeaderMatch[1]!.trim() + finish,
         null,

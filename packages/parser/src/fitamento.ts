@@ -51,6 +51,28 @@ export function parseFitamentoPhrase(text: string): FitamentoType | null {
   return null;
 }
 
+/** "Fita 1 lado 163", "fitar 2 lados 219", "fita em um lado de 80": a medida diz QUAL lado leva a fita. */
+const FITA_SIDES_DIMENSION_RE =
+  /\bfit\w*\s+(?:em\s+)?(um|uma|1|dois|duas|2)\s+lados?\s+(?:de\s+|do\s+|da\s+)?(\d+(?:[.,]\d+)?)/i;
+
+/**
+ * Fita pela medida do lado: "Fita 1 lado 163" numa peça 163 x 55 = uma borda
+ * do lado de 163 (o comprimento); "2 lados 55" = as duas bordas da largura.
+ * Devolve null quando a frase não é desse tipo ou a medida não bate com o
+ * comprimento nem com a largura da peça (nesse caso a pergunta de fita segue
+ * para quem conferir). Peça quadrada: vale o comprimento.
+ */
+export function parseFitaBySideDimension(text: string, comprimento: number, largura: number): FitaState | null {
+  const match = FITA_SIDES_DIMENSION_RE.exec(text);
+  if (!match) return null;
+  const sides = /^(?:um|uma|1)$/i.test(match[1]!) ? 1 : 2;
+  const measure = Number(match[2]!.replace(',', '.'));
+  const close = (a: number, b: number): boolean => Math.abs(a - b) < 0.05;
+  if (close(measure, comprimento)) return { c1: true, c2: sides === 2, l1: false, l2: false };
+  if (close(measure, largura)) return { c1: false, c2: false, l1: true, l2: sides === 2 };
+  return null;
+}
+
 /**
  * Traduz um tipo de fitamento (ver parseFitamentoPhrase) nas quatro bordas
  * reais da peça: C1/C2 (bordas do comprimento) e L1/L2 (bordas da largura).

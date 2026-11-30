@@ -25,7 +25,7 @@ import {
 } from './regex-patterns.js';
 import { toNumber, isDecimalDotMeasure } from './numbers.js';
 import { stripFillers } from './text-normalize.js';
-import { parseFitamentoPhrase, resolveFitaFromType } from './fitamento.js';
+import { parseFitamentoPhrase, parseFitaBySideDimension, resolveFitaFromType } from './fitamento.js';
 import { extractHeaderInfo } from './header.js';
 import type { HeaderInfo, ParseContext, RawPiece } from './types.js';
 
@@ -431,6 +431,9 @@ export function buildPieceFromMatch(
     assumedOneSideMajor = true;
   }
 
+  // "Fita 1 lado 163": a medida diz qual lado leva a fita (ver fitamento.ts).
+  const fitaBySideDimension = tailPhraseType ? null : parseFitaBySideDimension(fitaNote || suffix, comprimento, largura);
+
   let fitaType = null as RawPiece['fitaType'];
   let customFita = null as RawPiece['customFita'];
   if (tailPhraseType) {
@@ -439,6 +442,8 @@ export function buildPieceFromMatch(
       const funcaoFromRest = cleanFuncaoText(suffix);
       if (funcaoFromRest) funcao = funcaoFromRest;
     }
+  } else if (fitaBySideDimension) {
+    customFita = fitaBySideDimension;
   } else if (fitaNoComprimento || fitaNaLargura) {
     customFita = { c1: fitaNoComprimento, c2: false, l1: fitaNaLargura, l2: false };
   } else {
@@ -502,7 +507,7 @@ export function buildPieceFromMatch(
     newMaterialInfo,
     fitaPending: fitaType == null && !customFita,
     thicknessPending: pieceThickness == null,
-    explicitFita: !!tailPhraseType || !!fitaNote || fitaNoComprimento || fitaNaLargura,
+    explicitFita: !!tailPhraseType || !!fitaNote || !!fitaBySideDimension || fitaNoComprimento || fitaNaLargura,
     inlineThicknessMm: inlineMentionedThickness,
   };
 }

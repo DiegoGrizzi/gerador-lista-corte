@@ -105,11 +105,20 @@ function clonePiece(piece: Piece): Piece {
   return { ...piece, fita: { ...piece.fita } };
 }
 
+/**
+ * Material sempre em minúsculas ("MDF Gianduia" e "MDF gianduia" são o mesmo
+ * material): é assim que o CorteCloud consegue juntar tudo num material só.
+ */
+function withLowercaseMaterial(piece: Piece): Piece {
+  const material = piece.material.toLowerCase();
+  return material === piece.material ? piece : { ...piece, material };
+}
+
 /** Versão imutável de applyMaterialFallback do legado: devolve uma NOVA peça (ou a mesma, se nada muda). */
 function applyMaterialFallback(piece: Piece, materialFallback: string): Piece {
   if (!materialFallback || !looksLikeNoMaterial(piece.material)) return piece;
   const material = piece.material ? materialFallback + ' ' + piece.material : materialFallback;
-  return { ...piece, material };
+  return { ...piece, material: material.toLowerCase() };
 }
 
 /** Clona, converte para mm (mutando o clone) e devolve a peça já convertida. */
@@ -119,7 +128,7 @@ function convertedClone(piece: Piece, factor: number, decimalAsCm: boolean): Pie
   // e o decimal em mm fica em mm.
   if (!decimalAsCm) delete clone.cmDecimals;
   convertPieceToMm(clone, factor);
-  return clone;
+  return withLowercaseMaterial(clone);
 }
 
 export function cutListReducer(state: CutListState, action: CutListAction): CutListState {
@@ -134,7 +143,8 @@ export function cutListReducer(state: CutListState, action: CutListAction): CutL
       return { ...state, activeModal: 'none', errorMessage: '' };
 
     case 'ANALYZE_SUCCEEDED': {
-      const { pieces, discarded, materialMentioned } = action;
+      const { discarded, materialMentioned } = action;
+      const pieces = action.pieces.map(withLowercaseMaterial);
       const analyzed: CutListState = {
         ...state,
         pieces,
@@ -297,7 +307,7 @@ export function cutListReducer(state: CutListState, action: CutListAction): CutL
       const pieces = color
         ? state.pieces.map((piece) =>
             piece.material === action.material
-              ? { ...piece, material: piece.material.replace(/^mdf/i, (mdf) => mdf + ' ' + color) }
+              ? { ...piece, material: piece.material.replace(/^mdf/i, (mdf) => mdf + ' ' + color).toLowerCase() }
               : piece,
           )
         : state.pieces;
@@ -367,7 +377,7 @@ export function cutListReducer(state: CutListState, action: CutListAction): CutL
             next.larg = toNumber(action.value) || 0;
             break;
           case 'material':
-            next.material = action.value;
+            next.material = action.value.toLowerCase();
             break;
           case 'complemento':
             next.complemento = action.value;

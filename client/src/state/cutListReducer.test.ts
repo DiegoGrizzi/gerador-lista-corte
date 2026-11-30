@@ -90,7 +90,7 @@ describe('ANALYZE_SUCCEEDED', () => {
 
     expect(next.activeModal).toBe('mm');
     expect(next.previewVisible).toBe(false);
-    expect(next.pieces).toEqual([piece]);
+    expect(next.pieces).toEqual([{ ...piece, material: 'mdf branco' }]);
     expect(next.materialAsked).toBe(true);
     expect(next.idCounter).toBe(1);
     // reseta o que dependia da mensagem anterior
@@ -98,6 +98,26 @@ describe('ANALYZE_SUCCEEDED', () => {
     expect(next.mmFactor).toBe(1);
     expect(next.materialFallback).toBe('');
     expect(next.pendingRescuedPiece).toBeNull();
+  });
+
+  it('material em minúsculas: "MDF Gianduia" e "MDF gianduia" viram o mesmo material', () => {
+    const next = cutListReducer(createInitialState(), {
+      type: 'ANALYZE_SUCCEEDED',
+      pieces: [makePiece({ id: 'a', material: 'MDF Gianduia 15mm' }), makePiece({ id: 'b', material: 'MDF gianduia 15mm' })],
+      discarded: [],
+      materialMentioned: true,
+      idCounter: 2,
+    });
+
+    expect(next.pieces.map((piece) => piece.material)).toEqual(['mdf gianduia 15mm', 'mdf gianduia 15mm']);
+  });
+
+  it('material digitado na conferência também vai para minúsculas', () => {
+    const state = { ...createInitialState(), pieces: [makePiece({ id: 'p1' })] };
+
+    const next = cutListReducer(state, { type: 'PIECE_FIELD_EDITED', id: 'p1', field: 'material', value: 'MDF Gianduia 18mm' });
+
+    expect(next.pieces[0]!.material).toBe('mdf gianduia 18mm');
   });
 
   it('guarda o total que a lista informou (statedTotal) e CLEAR_INPUT o apaga', () => {
@@ -302,7 +322,7 @@ describe('MM_ANSWERED', () => {
     expect(next.pieces[0]!.compr).toBe(400);
     expect(next.pieces[0]!.larg).toBe(200);
     // "15mm" sozinho conta como "sem material" -> recebe o fallback como prefixo
-    expect(next.pieces[0]!.material).toBe('MDF branco 15mm');
+    expect(next.pieces[0]!.material).toBe('mdf branco 15mm');
   });
 
   it('não muta a peça original do estado anterior (imutabilidade)', () => {
@@ -439,8 +459,8 @@ describe('MATERIAL_CONFIRMED', () => {
     const next = cutListReducer(state, { type: 'MATERIAL_CONFIRMED', material: '  MDF branco  ' });
 
     expect(next.materialFallback).toBe('MDF branco');
-    expect(next.pieces.find((p) => p.id === 'a')!.material).toBe('MDF branco');
-    expect(next.pieces.find((p) => p.id === 'b')!.material).toBe('MDF branco 15mm');
+    expect(next.pieces.find((p) => p.id === 'a')!.material).toBe('mdf branco');
+    expect(next.pieces.find((p) => p.id === 'b')!.material).toBe('mdf branco 15mm');
     // já tinha material -> não mexe
     expect(next.pieces.find((p) => p.id === 'c')!.material).toBe('MDF preto 15mm');
   });
@@ -510,7 +530,7 @@ describe('fluxo de descarte: DISCARD_RETRY_FAILED / DISCARD_RETRY_SUCCEEDED*', (
     expect(next.pieces).toHaveLength(1);
     expect(next.pieces[0]!.compr).toBe(400);
     expect(next.pieces[0]!.larg).toBe(200);
-    expect(next.pieces[0]!.material).toBe('MDF branco 15mm');
+    expect(next.pieces[0]!.material).toBe('mdf branco 15mm');
     expect(next.previewVisible).toBe(true);
     expect(next.idCounter).toBe(3);
   });
@@ -581,7 +601,7 @@ describe('edição de peças na tabela de conferência', () => {
       field: 'material',
       value: 'MDF preto',
     });
-    expect(next.pieces.find((p) => p.id === 'p2')!.material).toBe('MDF preto');
+    expect(next.pieces.find((p) => p.id === 'p2')!.material).toBe('mdf preto');
     // não afeta outras peças
     expect(next.pieces.find((p) => p.id === 'p1')!.material).toBe(baseState.pieces[0]!.material);
   });
@@ -700,7 +720,7 @@ describe('modal de cor do material "só MDF" (ex: "MDF 6mm")', () => {
 
     const next = cutListReducer(state, { type: 'MATERIAL_COLOR_ANSWERED', material: 'MDF 6mm', color: 'Branco' });
 
-    expect(next.pieces.map((p) => p.material)).toEqual(['MDF branco 15mm', 'MDF Branco 6mm', 'MDF Branco 6mm']);
+    expect(next.pieces.map((p) => p.material)).toEqual(['MDF branco 15mm', 'mdf branco 6mm', 'mdf branco 6mm']);
     expect(next.activeModal).toBe('none');
     expect(next.previewVisible).toBe(true);
   });
@@ -714,7 +734,7 @@ describe('modal de cor do material "só MDF" (ex: "MDF 6mm")', () => {
 
     const next = cutListReducer(state, { type: 'MATERIAL_COLOR_ANSWERED', material: 'MDF 6mm', color: 'Cinza' });
 
-    expect(next.pieces.map((p) => p.material)).toEqual(['MDF Cinza 6mm', 'MDF 15mm']);
+    expect(next.pieces.map((p) => p.material)).toEqual(['mdf cinza 6mm', 'MDF 15mm']);
     expect(next.activeModal).toBe('materialColor');
   });
 
@@ -741,7 +761,7 @@ describe('modal de cor do material "só MDF" (ex: "MDF 6mm")', () => {
 
     const next = cutListReducer(state, { type: 'MATERIAL_CONFIRMED', material: 'MDF branco' });
 
-    expect(next.pieces[0]!.material).toBe('MDF branco');
+    expect(next.pieces[0]!.material).toBe('mdf branco');
     expect(next.activeModal).toBe('materialColor');
   });
 });

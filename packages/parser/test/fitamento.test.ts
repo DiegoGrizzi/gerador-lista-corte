@@ -201,32 +201,58 @@ describe('parseFitamentoPhrase — "revestimento" é fitamento', () => {
   });
 });
 
+const fitaOf = (text: string, comprimento: number, largura: number) => parseFitaBySideDimension(text, comprimento, largura)?.fita ?? null;
+
 describe('parseFitaBySideDimension — "Fita 1 lado 163": a medida diz qual lado leva a fita', () => {
   it('uma borda do lado do comprimento', () => {
-    expect(parseFitaBySideDimension('Fita 1 lado 163.', 163, 55)).toEqual({ c1: true, c2: false, l1: false, l2: false });
+    expect(fitaOf('Fita 1 lado 163.', 163, 55)).toEqual({ c1: true, c2: false, l1: false, l2: false });
   });
 
   it('uma borda do lado da largura', () => {
-    expect(parseFitaBySideDimension('Fita 1 lado 163.', 55, 163)).toEqual({ c1: false, c2: false, l1: true, l2: false });
+    expect(fitaOf('Fita 1 lado 163.', 55, 163)).toEqual({ c1: false, c2: false, l1: true, l2: false });
   });
 
   it('dois lados da medida', () => {
-    expect(parseFitaBySideDimension('fitar 2 lados 219', 219, 55)).toEqual({ c1: true, c2: true, l1: false, l2: false });
-    expect(parseFitaBySideDimension('Fita dois lados de 55', 219, 55)).toEqual({ c1: false, c2: false, l1: true, l2: true });
+    expect(fitaOf('fitar 2 lados 219', 219, 55)).toEqual({ c1: true, c2: true, l1: false, l2: false });
+    expect(fitaOf('Fita dois lados de 55', 219, 55)).toEqual({ c1: false, c2: false, l1: true, l2: true });
   });
 
   it('aceita espaço a mais, vírgula decimal e "um lado" por extenso', () => {
-    expect(parseFitaBySideDimension('Fita  1 lado  50', 50, 55)).toEqual({ c1: true, c2: false, l1: false, l2: false });
-    expect(parseFitaBySideDimension('Fita em um lado de 219,5', 219.5, 39.7)).toEqual({ c1: true, c2: false, l1: false, l2: false });
+    expect(fitaOf('Fita  1 lado  50', 50, 55)).toEqual({ c1: true, c2: false, l1: false, l2: false });
+    expect(fitaOf('Fita em um lado de 219,5', 219.5, 39.7)).toEqual({ c1: true, c2: false, l1: false, l2: false });
   });
 
   it('peça quadrada: vale o comprimento', () => {
-    expect(parseFitaBySideDimension('Fita 1 lado 60', 60, 60)).toEqual({ c1: true, c2: false, l1: false, l2: false });
+    expect(fitaOf('Fita 1 lado 60', 60, 60)).toEqual({ c1: true, c2: false, l1: false, l2: false });
   });
 
   it('medida que não bate com a peça, ou frase sem medida, devolve null', () => {
-    expect(parseFitaBySideDimension('Fita 1 lado 999', 163, 55)).toBeNull();
-    expect(parseFitaBySideDimension('Fita 1 lado maior', 163, 55)).toBeNull();
-    expect(parseFitaBySideDimension('Fitar 4 lados', 163, 55)).toBeNull();
+    expect(fitaOf('Fita 1 lado 999', 163, 55)).toBeNull();
+    expect(fitaOf('Fita 1 lado maior', 163, 55)).toBeNull();
+    expect(fitaOf('Fitar 4 lados', 163, 55)).toBeNull();
+  });
+  it('duas partes: "1 lado de 405 e 1 lado de 1480" = uma borda de cada lado', () => {
+    expect(fitaOf('1 lado de 405 e 1 lado de 1480', 405, 1480)).toEqual({ c1: true, c2: false, l1: true, l2: false });
+  });
+
+  it('duas partes: 2 lados de cada medida = os 4 lados', () => {
+    expect(fitaOf('2 lados de 450 e 2 lados de 2680', 450, 2680)).toEqual({ c1: true, c2: true, l1: true, l2: true });
+  });
+
+  it('duas partes com quantidades diferentes: 2 lados de 416 e 1 lado de 2610', () => {
+    expect(fitaOf('2 lados de 416 e 1 lado de 2610', 416, 2610)).toEqual({ c1: true, c2: true, l1: true, l2: false });
+  });
+
+  it('a medida vem na ordem que for: o lado da largura primeiro', () => {
+    expect(fitaOf('1 lado de 1480 e 2 lados de 405', 405, 1480)).toEqual({ c1: true, c2: true, l1: true, l2: false });
+  });
+
+  it('devolve o que sobra da linha sem a frase de fita', () => {
+    expect(parseFitaBySideDimension('(Fita 1 lado de 405) lateral', 405, 55)?.rest).toBe('lateral');
+    expect(parseFitaBySideDimension('1 lado de 405 e 1 lado de 1480', 405, 1480)?.rest).toBe('');
+  });
+
+  it('uma das medidas não bate com a peça: devolve null', () => {
+    expect(fitaOf('1 lado de 405 e 1 lado de 999', 405, 1480)).toBeNull();
   });
 });

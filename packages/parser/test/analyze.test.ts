@@ -1302,3 +1302,61 @@ describe('analyzeText — "Fita 1 lado 163": a medida diz qual lado leva a fita'
     expect(pieces[0]!.fita).toEqual({ c1: false, c2: false, l1: true, l2: false });
   });
 });
+
+describe('analyzeText — "Móvel 02 Gianduia de 15 mm": o móvel é o Complemento e o resto é o material', () => {
+  const text = [
+    'MDF Nogueira asti de 15 mm.',
+    '02 peças 200 x 65.',
+    'Móvel 02 Gianduia de 15 mm',
+    '02 peças 239 x 23',
+    'Móvel 01gianduia de 15 mm',
+    '02 peças 171 x 43',
+    'Móvel superior',
+    '04 peças 150 x 36',
+  ].join('\n');
+
+  it('separa o número do móvel (Complemento) do nome do material, com MDF como no resto da lista', () => {
+    const { pieces } = analyzeText(text, makeNextId());
+
+    expect(pieces.map((p) => [p.material, p.thicknessMm, p.complemento])).toEqual([
+      ['MDF Nogueira asti 15mm', 15, ''],
+      ['MDF Gianduia 15mm', 15, 'Móvel 02'],
+      ['MDF gianduia 15mm', 15, 'Móvel 01'],
+      ['MDF gianduia 15mm', 15, 'Móvel superior'],
+    ]);
+  });
+
+  it('sem MDF em lugar nenhum da lista, o material fica só com o nome', () => {
+    const { pieces } = analyzeText(['Móvel 02 Gianduia de 15 mm', '02 peças 239 x 23'].join('\n'), makeNextId());
+
+    expect(pieces[0]!.material).toBe('Gianduia 15mm');
+    expect(pieces[0]!.complemento).toBe('Móvel 02');
+  });
+});
+
+describe('analyzeText — nome do material sem o ponto nem o papel das peças', () => {
+  it('"MDF de 06 mm branco. Fundo." é MDF branco 6mm, com Função Fundo', () => {
+    const text = ['MDF de 06 mm branco. Fundo.', '01 peça 179 x 52,5', '01 peça 163 x 45.'].join('\n');
+
+    const { pieces } = analyzeText(text, makeNextId());
+
+    expect(pieces.map((p) => [p.material, p.thicknessMm, p.funcao])).toEqual([
+      ['MDF branco 6mm', 6, 'Fundo'],
+      ['MDF branco 6mm', 6, 'Fundo'],
+    ]);
+  });
+
+  it('"MDF Gianduia de 06 mm fundos." é MDF Gianduia 6mm, com Função Fundos', () => {
+    const text = ['MDF Gianduia de 06 mm fundos.', '01 peça 171 x 67.'].join('\n');
+
+    const { pieces } = analyzeText(text, makeNextId());
+
+    expect([pieces[0]!.material, pieces[0]!.funcao]).toEqual(['MDF Gianduia 6mm', 'Fundos']);
+  });
+
+  it('tira só o ponto do fim: "MDF de 06 nogueira asti." é MDF nogueira asti', () => {
+    const { pieces } = analyzeText(['MDF de 06 nogueira asti.', '02 peças 240 x 115'].join('\n'), makeNextId());
+
+    expect(pieces[0]!.material).toBe('MDF nogueira asti 6mm');
+  });
+});

@@ -126,7 +126,12 @@ function convertedClone(piece: Piece, factor: number, decimalAsCm: boolean): Pie
   const clone = clonePiece(piece);
   // Usuário desmarcou "pontos decimais são cm": a marca do parser é ignorada
   // e o decimal em mm fica em mm.
-  if (!decimalAsCm) delete clone.cmDecimals;
+  // (A marca de "medida em metros" não depende dessa caixa: vale quando a unidade é cm.)
+  if (!decimalAsCm && clone.cmDecimals) {
+    const meters = clone.cmDecimals.meters;
+    if (meters) clone.cmDecimals = { compr: false, larg: false, meters };
+    else delete clone.cmDecimals;
+  }
   convertPieceToMm(clone, factor);
   return withLowercaseMaterial(clone);
 }

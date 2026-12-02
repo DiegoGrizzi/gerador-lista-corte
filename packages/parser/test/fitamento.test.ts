@@ -256,3 +256,44 @@ describe('parseFitaBySideDimension — "Fita 1 lado 163": a medida diz qual lado
     expect(fitaOf('1 lado de 405 e 1 lado de 999', 405, 1480)).toBeNull();
   });
 });
+
+describe('parseFitamentoPhrase — combinações "um lado maior e um menor"', () => {
+  it.each([
+    ['fitar um lado maior e um menor', 'maior-um-menor-um'],
+    ['um lado maior e um menor', 'maior-um-menor-um'],
+    ['2 lados maior e um menor', 'maior-dois-menor-um'],
+    ['fitar dois lados maior e um menor', 'maior-dois-menor-um'],
+    ['um lado maior e 2 menor', 'maior-um-menor-dois'],
+    ['um lado menor e um maior', 'maior-um-menor-um'],
+    ['2 lados menor e um maior', 'maior-um-menor-dois'],
+    ['2 lados maior e 2 menor', 'all'],
+  ])('%s -> %s', (text, expected) => {
+    expect(parseFitamentoPhrase(text)).toBe(expected);
+  });
+
+  it('"maior e maior" não é combinação', () => {
+    expect(parseFitamentoPhrase('um lado maior e um maior')).not.toMatch(/menor/);
+  });
+
+  it('as frases simples continuam como eram', () => {
+    expect(parseFitamentoPhrase('fitar 2 lados maior')).toBe('maior-dois');
+    expect(parseFitamentoPhrase('fitar um lado maior')).toBe('maior-um');
+    expect(parseFitamentoPhrase('fitar 4 lados')).toBe('all');
+  });
+});
+
+describe('resolveFitaFromType — combinações', () => {
+  it('um lado maior e um menor: uma borda de cada par', () => {
+    expect(resolveFitaFromType('maior-um-menor-um', 2200, 80)).toEqual({ c1: true, c2: false, l1: true, l2: false });
+    expect(resolveFitaFromType('maior-um-menor-um', 80, 2200)).toEqual({ c1: true, c2: false, l1: true, l2: false });
+  });
+
+  it('2 lados maior e um menor: o par maior inteiro e uma borda do menor', () => {
+    expect(resolveFitaFromType('maior-dois-menor-um', 2180, 130)).toEqual({ c1: true, c2: true, l1: true, l2: false });
+    expect(resolveFitaFromType('maior-dois-menor-um', 80, 450)).toEqual({ c1: true, c2: false, l1: true, l2: true });
+  });
+
+  it('um lado maior e 2 menor', () => {
+    expect(resolveFitaFromType('maior-um-menor-dois', 450, 80)).toEqual({ c1: true, c2: false, l1: true, l2: true });
+  });
+});

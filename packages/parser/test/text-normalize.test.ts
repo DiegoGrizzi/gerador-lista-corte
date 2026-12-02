@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   extractStatedTotal,
+  normalizeMeterNotation,
   stripMeasureUnits,
   normalizeThicknessUnitTypos,
   stripWhatsAppFormatting,
@@ -326,5 +327,19 @@ describe('normalizeThicknessUnitTypos', () => {
   it('não mexe em "mm" certo nem em palavra que só contém "mlm"', () => {
     expect(normalizeThicknessUnitTypos('MDF 15mm')).toBe('MDF 15mm');
     expect(normalizeThicknessUnitTypos('amlmo')).toBe('amlmo');
+  });
+});
+
+describe('normalizeMeterNotation', () => {
+  it('2.18,5 e 1.50.5 (metros com um ponto de sobra) viram 2,185 e 1,505', () => {
+    expect(normalizeMeterNotation('02 pç- 2.18,5 X 45')).toBe('02 pç- 2,185 X 45');
+    expect(normalizeMeterNotation('01 pç- 46.4 x 2.18.5 fitar')).toBe('01 pç- 46.4 x 2,185 fitar');
+    expect(normalizeMeterNotation('01 pç- 1.50.5 x 1,71')).toBe('01 pç- 1,505 x 1,71');
+  });
+
+  it('não mexe em medidas normais', () => {
+    for (const text of ['77.1 x 9.7', '8 x 2.20', '2,10', '1.200', '2.18', '12.50.5', '2450 x 44.3']) {
+      expect(normalizeMeterNotation(text)).toBe(text);
+    }
   });
 });

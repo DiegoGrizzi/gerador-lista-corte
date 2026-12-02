@@ -23,7 +23,7 @@ import {
   PIECE_SEPARATOR_RE,
   FITAMENTO_ADJECTIVE_AT_START_RE,
 } from './regex-patterns.js';
-import { toNumber, isDecimalDotMeasure } from './numbers.js';
+import { toNumber, isDecimalDotMeasure, isMeterNotation } from './numbers.js';
 import { stripFillers } from './text-normalize.js';
 import { parseFitamentoPhrase, parseFitaBySideDimension, resolveFitaFromType } from './fitamento.js';
 import { extractHeaderInfo } from './header.js';
@@ -112,16 +112,23 @@ export interface DimensionFirstMatch {
   compr: number;
   larg: number;
   /** Medidas escritas com ponto decimal de verdade (ver RawPiece.cmDecimals); ausente quando nenhuma. */
-  cmDecimals?: { compr: boolean; larg: boolean };
+  cmDecimals?: { compr: boolean; larg: boolean; meters?: { compr: boolean; larg: boolean } };
   /** Espessura (mm) que a própria linha traz ("550 x 660 x 15 = 8"); ausente nos demais formatos. */
   lineThicknessMm?: number;
 }
 
 /** Marca de ponto decimal por medida, ou undefined quando nenhuma das duas tem. */
-function cmDecimalsOf(comprText: string, largText: string): { compr: boolean; larg: boolean } | undefined {
+function cmDecimalsOf(
+  comprText: string,
+  largText: string,
+): { compr: boolean; larg: boolean; meters?: { compr: boolean; larg: boolean } } | undefined {
   const compr = isDecimalDotMeasure(comprText);
   const larg = isDecimalDotMeasure(largText);
-  return compr || larg ? { compr, larg } : undefined;
+  // "2.20" / "2,10": medida em metros no meio de uma lista em cm (ver isMeterNotation).
+  const metersCompr = isMeterNotation(comprText);
+  const metersLarg = isMeterNotation(largText);
+  if (!compr && !larg && !metersCompr && !metersLarg) return undefined;
+  return metersCompr || metersLarg ? { compr, larg, meters: { compr: metersCompr, larg: metersLarg } } : { compr, larg };
 }
 
 /**

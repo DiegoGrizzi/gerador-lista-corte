@@ -418,6 +418,15 @@ export function resolveThreeNumberLines(
 }
 
 /**
+ * Medida em metros com um ponto de sobra, digitada à mão: "2.18,5" ou "1.50.5"
+ * (2,185 m e 1,505 m) vira "2,185" e "1,505". Só vale um dígito, duas casas, o
+ * separador e uma casa a mais, que é o que nenhuma medida normal tem.
+ */
+export function normalizeMeterNotation(text: string): string {
+  return text.replace(/(?<![\d.,])(\d)[.,](\d{2})[.,](\d)(?![\d.,])/g, '$1,$2$3');
+}
+
+/**
  * Unidade da espessura digitada errada logo depois de um número ("18 mlm",
  * "15mmm") vira "mm" — sem isso "Gianduia trama 18 mlm" não era lido como
  * material com espessura.

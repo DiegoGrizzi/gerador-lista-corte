@@ -26,6 +26,18 @@ import sharp from 'sharp';
 import { cleanupTempFile, writeTempImage } from '../temp-file.js';
 import { colorFromFileName, cutPlanRowsToText, readCutPlanPage } from './cutplan-report.js';
 import { cleanModelarTable } from './modelar-table.js';
+import {
+  countPlanPieces,
+  extractPlanPageGeometry,
+  legendLineImage,
+  parseLegendDims,
+  parsePlanHeader,
+  PLAN_TABLE_HEADER,
+  planPageRows,
+  type LegendEntry,
+  type PlanHeader,
+  type PlanPageGeometry,
+} from './plan-drawing.js';
 import { extractNativePdfWords, type NativePdfPage } from './native-pdf-words.js';
 import {
   findNativeTableStatedTotal,
@@ -34,7 +46,7 @@ import {
   type NativeTableRow,
 } from './native-table-reconstruct.js';
 import { renderPdfPages, type RenderedPage } from './pdf-renderer.js';
-import { detectRotation, recognizeWords } from './table-ocr.js';
+import { detectRotation, recognizeNumberLine, recognizeWords } from './table-ocr.js';
 import { reconstructTableText, type OcrWord } from './table-reconstruct.js';
 
 export interface PdfTableExtractorDeps {
@@ -53,6 +65,10 @@ export interface PdfTableExtractorDeps {
   ) => Promise<OcrWord[]>;
   reconstructTableText: (words: OcrWord[]) => string | null;
   rotateImage: (imagePath: string, degrees: number) => Promise<string>;
+  /** Retângulos e contornos de cada página, para o plano de corte desenhado (ver plan-drawing.ts). Opcional: dublês de teste podem omitir. */
+  extractPlanPageGeometry?: (pdfBuffer: Buffer) => Promise<Array<PlanPageGeometry | null>>;
+  /** Lê uma linha curta de números (a medida da legenda). Opcional, junto de extractPlanPageGeometry. */
+  recognizeNumberLine?: (tesseractPath: string, lang: string, imagePath: string) => Promise<string>;
   tesseractPath: string;
   lang: string;
 }
@@ -86,6 +102,8 @@ export function createDefaultPdfTableExtractorDeps(
     recognizeWords,
     reconstructTableText,
     rotateImage: defaultRotateImage,
+    extractPlanPageGeometry,
+    recognizeNumberLine,
     tesseractPath,
     lang,
   };
@@ -98,6 +116,87 @@ export function createDefaultPdfTableExtractorDeps(
  * não é um erro, só significa que o PDF não tinha nada aproveitável (ex:
  * só desenhos, ou nenhuma página de lista).
  */
+/** Idioma do OCR da medida da legenda: só dígitos, ponto e "x"; o modelo em inglês acerta os decimais melhor que o em português. */
+const NUMBER_LINE_LANG = 'eng';
+
+/** Modos de leitura do cabeçalho de uma página de plano desenhado (texto solto: o 11 e o 6 leem melhor que o 3). */
+const PLAN_HEADER_PSM_ATTEMPTS = [11, 6, 3];
+
+interface PlanPageReading {
+  rows: string[];
+  statedPieces: number | null;
+}
+
+/**
+ * Lê uma página de plano de corte DESENHADO (ver plan-drawing.ts): as peças vêm
+ * dos retângulos do desenho, a medida de cada uma da legenda (OCR de uma linha
+ * curta, em alta resolução) e o material do cabeçalho. Devolve null se a página
+ * não parece um plano desenhado ou algo essencial não foi lido (a página então
+ * segue o caminho de OCR de sempre).
+ */
+async function readPlanDrawingPage(
+  page: RenderedPage,
+  geometry: PlanPageGeometry,
+  deps: PdfTableExtractorDeps,
+): Promise<PlanPageReading | null> {
+  if (!deps.recognizeNumberLine) return null;
+  const legend: LegendEntry[] = [];
+  for (const swatch of geometry.swatches) {
+    const image = await legendLineImage(geometry, swatch);
+    const path = await writeTempImage(image, '.png');
+    try {
+      const text = await deps.recognizeNumberLine(deps.tesseractPath, NUMBER_LINE_LANG, path);
+      legend.push({ fill: swatch.fill, dims: parseLegendDims(text) });
+    } finally {
+      await cleanupTempFile(path);
+    }
+  }
+  if (legend.filter((entry) => entry.dims).length * 2 < legend.length) return null;
+  const counted = countPlanPieces(geometry.pieces, legend);
+  if (!counted) return null;
+
+  const upright = await sharp(page.imageBuffer)
+    .rotate(geometry.legendAxis === 'row' ? 270 : 0)
+    .png()
+    .toBuffer();
+  const uprightPath = await writeTempImage(upright, '.png');
+  let header: PlanHeader = { material: null, statedPieces: null };
+  try {
+    for (const psm of PLAN_HEADER_PSM_ATTEMPTS) {
+      const parsed = parsePlanHeader(await deps.recognizeWords(deps.tesseractPath, deps.lang, uprightPath, psm));
+      header = {
+        material: header.material ?? parsed.material,
+        statedPieces: header.statedPieces ?? parsed.statedPieces,
+      };
+      if (header.material && header.statedPieces != null) break;
+    }
+  } finally {
+    await cleanupTempFile(uprightPath);
+  }
+  return { rows: planPageRows(counted, header.material, page.pageNumber), statedPieces: header.statedPieces };
+}
+
+/** Junta linhas iguais (mesma medida e material) de várias páginas numa só, somando a quantidade. */
+function mergePlanRows(rows: string[]): string[] {
+  const merged = new Map<string, string[]>();
+  const order: string[] = [];
+  for (const row of rows) {
+    const cells = row.split('\t');
+    const key = cells.slice(1).join('\t');
+    const qty = Number(cells[0]);
+    const existing = merged.get(key);
+    if (existing && qty > 0) {
+      existing[0] = String(Number(existing[0]) + qty);
+    } else {
+      // Linha de quantidade 0 (medida não lida) nunca se junta: cada uma vai para a conferência.
+      const uniqueKey = qty > 0 ? key : `${key}#${order.length}`;
+      merged.set(uniqueKey, cells);
+      order.push(uniqueKey);
+    }
+  }
+  return order.map((key) => merged.get(key)!.join('\t'));
+}
+
 export interface ExtractPdfOptions {
   /** Nome do arquivo enviado: no SCM CutPlan a cor do material só aparece nele. */
   fileName?: string;
@@ -115,6 +214,10 @@ export async function extractPdfTableText(
   let statedTotal: number | null = null;
   // Linhas das páginas do SCM CutPlan: viram uma tabela só, no fim.
   const cutPlanRows: string[] = [];
+  // Páginas de plano de corte desenhado (sem texto, ver plan-drawing.ts): também uma tabela só.
+  const planRows: string[] = [];
+  let planStated: number | null = 0;
+  let planGeometry: Array<PlanPageGeometry | null> | null | undefined;
 
   for (let i = 0; i < renderedPages.length; i++) {
     const page = renderedPages[i]!;
@@ -133,6 +236,23 @@ export async function extractPdfTableText(
         tableBlocks.push(deps.nativeTableRowsToText(nativeRows));
         statedTotal = deps.findNativeTableStatedTotal?.(nativeWords) ?? statedTotal;
         continue; // texto nativo bastou - não precisa renderizar/OCR essa página.
+      }
+    }
+
+    // Página sem texto nenhum: pode ser um plano de corte desenhado, que se lê
+    // pela geometria do desenho (ver plan-drawing.ts) e não pelo OCR da página.
+    if (nativeWords.length === 0 && deps.extractPlanPageGeometry && deps.recognizeNumberLine) {
+      if (planGeometry === undefined) {
+        planGeometry = await deps.extractPlanPageGeometry(pdfBuffer).catch(() => null);
+      }
+      const geometry = planGeometry?.[i];
+      if (geometry) {
+        const reading = await readPlanDrawingPage(page, geometry, deps);
+        if (reading) {
+          planRows.push(...reading.rows);
+          planStated = planStated != null && reading.statedPieces != null ? planStated + reading.statedPieces : null;
+          continue;
+        }
       }
     }
 
@@ -160,6 +280,11 @@ export async function extractPdfTableText(
   }
 
   if (cutPlanRows.length > 0) tableBlocks.push(cutPlanRowsToText(cutPlanRows));
+  if (planRows.length > 0) {
+    tableBlocks.push([PLAN_TABLE_HEADER, ...mergePlanRows(planRows)].join('\n'));
+    // O total só confere quando TODAS as páginas do plano trouxeram o "Peças: N" do cabeçalho.
+    if (planStated != null) statedTotal = (statedTotal ?? 0) + planStated;
+  }
 
   // A linha do total vai no fim do texto: o parser a reconhece (extractStatedTotal)
   // e a interface confere a soma das quantidades lidas contra ela.

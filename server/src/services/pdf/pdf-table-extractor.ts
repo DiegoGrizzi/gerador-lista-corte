@@ -45,6 +45,7 @@ import {
   reconstructNativeTableRows,
   type NativeTableRow,
 } from './native-table-reconstruct.js';
+import { looksLikePieceList, plainTextLines } from './plain-text-page.js';
 import { renderPdfPages, type RenderedPage } from './pdf-renderer.js';
 import { detectRotation, recognizeNumberLine, recognizeWords } from './table-ocr.js';
 import { reconstructTableText, type OcrWord } from './table-reconstruct.js';
@@ -236,6 +237,14 @@ export async function extractPdfTableText(
         tableBlocks.push(deps.nativeTableRowsToText(nativeRows));
         statedTotal = deps.findNativeTableStatedTotal?.(nativeWords) ?? statedTotal;
         continue; // texto nativo bastou - não precisa renderizar/OCR essa página.
+      }
+      // Documento de texto corrido (um Word exportado): a lista são linhas como
+      // "02 PÇ- 77.1 X 9.7 fitar 4 lados", sem tabela. As linhas vão como estão
+      // e o leitor de listas as entende (ver plain-text-page.ts).
+      const lines = plainTextLines(nativeWords);
+      if (looksLikePieceList(lines)) {
+        tableBlocks.push(lines.join('\n'));
+        continue;
       }
     }
 

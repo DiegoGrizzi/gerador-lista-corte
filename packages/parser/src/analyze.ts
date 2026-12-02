@@ -15,6 +15,7 @@ import {
   stripTrailingAcknowledgement,
   PECAS_HEADER_RE,
   GENERIC_THICKNESS_HEADER_RE,
+  FILAMENTO_HEADER_RE,
   BARE_THICKNESS_HEADER_RE,
   NAME_ONLY_LINE_RE,
   DISCARD_LABELS,
@@ -39,6 +40,7 @@ import {
   extractStatedTotal,
   stripMeasureUnits,
   resolveThreeNumberLines,
+  normalizeMeterNotation,
   normalizeThicknessUnitTypos,
 } from './text-normalize.js';
 import { parseFitamentoPhrase } from './fitamento.js';
@@ -430,7 +432,7 @@ export function analyzeText(
   const { text: textWithoutTotal, total: statedTotal } = extractStatedTotal(text);
   const { text: textWithoutUnits, unitFactor: measureUnitFactor } = stripMeasureUnits(
     normalizeDotAfterQuantity(
-      stripWhatsAppExportPrefixes(normalizeThicknessUnitTypos(textWithoutTotal)),
+      stripWhatsAppExportPrefixes(normalizeMeterNotation(normalizeThicknessUnitTypos(textWithoutTotal))),
     ),
   );
   const {
@@ -838,6 +840,13 @@ export function analyzeText(
       setNewMaterial(headerInfo.material, headerInfo.fitamento, headerInfo.thickness);
       // "MDF de 06 mm branco. Fundo.": o que vem depois do nome é o papel das peças.
       if (headerInfo.funcao) currentFuncao = headerInfo.funcao;
+      return;
+    }
+
+    // "FRAPÊ DE 15MM FILAMENTO ABS": material, espessura e o tipo de fita (que não entra no nome).
+    const filamentoHeaderMatch = line.match(FILAMENTO_HEADER_RE);
+    if (filamentoHeaderMatch) {
+      setNewMaterial(filamentoHeaderMatch[1]!.trim(), null, toNumber(filamentoHeaderMatch[2]!));
       return;
     }
 

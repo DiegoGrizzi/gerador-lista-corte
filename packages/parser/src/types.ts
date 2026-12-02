@@ -16,8 +16,18 @@
  *   'maior-dois'    → fita nas duas bordas do lado maior
  *   'menor-um'      → fita em uma borda do lado menor
  *   'menor-dois'    → fita nas duas bordas do lado menor
+ *   'maior-um-menor-um' / 'maior-dois-menor-um' / 'maior-um-menor-dois' → combinações ("um lado maior e um menor")
  */
-export type FitamentoType = 'none-explicit' | 'all' | 'maior-um' | 'maior-dois' | 'menor-um' | 'menor-dois';
+export type FitamentoType =
+  | 'none-explicit'
+  | 'all'
+  | 'maior-um'
+  | 'maior-dois'
+  | 'menor-um'
+  | 'menor-dois'
+  | 'maior-um-menor-um'
+  | 'maior-dois-menor-um'
+  | 'maior-um-menor-dois';
 
 /** Os quatro booleanos finais de fita: C1/C2 (bordas do comprimento) e L1/L2 (bordas da largura). */
 export interface FitaState {
@@ -104,8 +114,10 @@ export interface RawPiece {
    * linha de texto livre. Quando o usuário diz que as medidas estão em mm,
    * essas (e só essas) são tratadas como cm — ver convertPieceToMm. Ausente
    * em peças vindas de tabela (PDF/planilha), onde o ponto é só formatação.
+   * `meters`: a medida está escrita em metros no meio de uma lista em cm
+   * ("2.20" = 2,20 m, ver isMeterNotation) — convertPieceToMm usa ×1000 nela.
    */
-  cmDecimals?: { compr: boolean; larg: boolean };
+  cmDecimals?: { compr: boolean; larg: boolean; meters?: { compr: boolean; larg: boolean } };
   /**
    * Suposições que o parser fez nesta peça sem a lista dizer (ex: "um lado"
    * lido como lado maior). A conferência mostra cada uma na coluna Obs., para

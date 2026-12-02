@@ -1384,3 +1384,56 @@ describe('analyzeText — "2 x 405 x 1480<tab>1 lado de 405 e 1 lado de 1480": f
     ]);
   });
 });
+
+describe('analyzeText — lista em cm com medidas em metros e "FILAMENTO" no cabeçalho (plano de corte de Word)', () => {
+  const text = [
+    'PLANO DE CORTE FRAPÊ DE 15MM FILAMENTO ABS',
+    '02 PÇ- 77.1 X 9.7 fitar 4 lados',
+    '03 pç- 8 x 2.20 fitar um lado maior e um menor',
+    '02 pç - 13 x 2.18 2 lados maior e um menor',
+    '02 pç- 105 x 1.71 fitar um lado maior',
+    '01 pç- 1.50.5 x 1,71 fitar 2 lados menor',
+    'FRAPÊ DE 18MM FILAMENTO ABS',
+    '02 PÇ- 2.18,5 X 45 fitar um lado maior e um menor',
+    'FRAPÊ DE 15MM FILAMENTO FITA 0,45',
+    '10 pç- 45 x 13 fitar 2 lados maior e um menor',
+  ].join('\n');
+
+  it('o cabeçalho dá o material e a espessura, sem o "filamento" no nome', () => {
+    const { pieces, discarded } = analyzeText(text, makeNextId());
+
+    expect(discarded).toEqual([]);
+    expect(pieces.map((p) => [p.material, p.thicknessMm])).toEqual([
+      ['FRAPÊ 15mm', 15],
+      ['FRAPÊ 15mm', 15],
+      ['FRAPÊ 15mm', 15],
+      ['FRAPÊ 15mm', 15],
+      ['FRAPÊ 15mm', 15],
+      ['FRAPÊ 18mm', 18],
+      ['FRAPÊ 15mm', 15],
+    ]);
+  });
+
+  it('em cm: "2.20", "2.18,5" e "1.50.5" são metros; "77.1" continua cm; a fita acompanha o lado maior', () => {
+    const { pieces } = analyzeText(text, makeNextId());
+    pieces.forEach((piece) => convertPieceToMm(piece, 10));
+
+    expect(pieces.map((p) => [p.qtd, p.compr, p.larg, p.fita])).toEqual([
+      [2, 771, 97, { c1: true, c2: true, l1: true, l2: true }],
+      [3, 2200, 80, { c1: true, c2: false, l1: true, l2: false }],
+      [2, 2180, 130, { c1: true, c2: true, l1: true, l2: false }],
+      [2, 1050, 1710, { c1: false, c2: false, l1: true, l2: false }],
+      [1, 1505, 1710, { c1: true, c2: true, l1: false, l2: false }],
+      [2, 2185, 450, { c1: true, c2: false, l1: true, l2: false }],
+      [10, 450, 130, { c1: true, c2: true, l1: true, l2: false }],
+    ]);
+    expect(pieces[1]!.assumptions).toContain('medida em metros no meio de uma lista em cm (2.2 → 2200 mm)');
+  });
+
+  it('em mm, a medida "2.20" não vira metros (continua a regra do ponto decimal = cm)', () => {
+    const { pieces } = analyzeText('FRAPÊ DE 15MM FILAMENTO ABS\n03 pç- 80 x 2.20 fitar um lado maior', makeNextId());
+    convertPieceToMm(pieces[0]!, 1);
+
+    expect([pieces[0]!.compr, pieces[0]!.larg]).toEqual([80, 22]);
+  });
+});

@@ -6,6 +6,7 @@
  * ---------------------------------------------------------------------------
  */
 
+import { computeFitaFromCounts } from './fita-codes.js';
 import type { FitamentoType, FitaState } from './types.js';
 
 /**
@@ -31,6 +32,29 @@ const UM_MAIOR_SHORTHAND_RE = new RegExp('^' + JUNK + '1\\s*(?:lados?\\s+)?(?:ma
 const UM_MENOR_SHORTHAND_RE = new RegExp('^' + JUNK + '1\\s*(?:lados?\\s+)?(?:menor|pequen[oa])' + JUNK + '$');
 
 /**
+ * "um lado maior e um menor", "2 lados maior e um menor", "dois lados menor e
+ * um maior": quantas bordas de cada par levam fita, na ordem em que vierem.
+ */
+const COUNT_WORD = '(um|uma|1|dois|duas|2)';
+const SIDE_WORD = '(maior(?:es)?|grandes?|menor(?:es)?|pequen[oa]s?)';
+const COMBINED_SIDES_RE = new RegExp(
+  '\\b' + COUNT_WORD + '\\s+lados?\\s+' + SIDE_WORD + '\\s*(?:e|,|\\+)\\s*' + COUNT_WORD + '\\s+(?:lados?\\s+)?' + SIDE_WORD,
+);
+
+function combinedSidesType(lower: string): FitamentoType | null {
+  const match = COMBINED_SIDES_RE.exec(lower);
+  if (!match) return null;
+  const count = (word: string): number => (/^(?:um|uma|1)$/.test(word) ? 1 : 2);
+  const isMaior = (word: string): boolean => /^(?:maior|grande)/.test(word);
+  if (isMaior(match[2]!) === isMaior(match[4]!)) return null; // "maior e maior" não é combinação
+  const maior = isMaior(match[2]!) ? count(match[1]!) : count(match[3]!);
+  const menor = isMaior(match[2]!) ? count(match[3]!) : count(match[1]!);
+  if (maior === 2 && menor === 2) return 'all';
+  if (maior === 1 && menor === 1) return 'maior-um-menor-um';
+  return maior === 2 ? 'maior-dois-menor-um' : 'maior-um-menor-dois';
+}
+
+/**
  * Interpreta uma frase sobre fitamento e devolve um dos tipos abaixo,
  * ou null se o texto não menciona fita nenhuma:
  *   'none-explicit' → "não precisa fita" / "sem fita" / "só cortar" / "sem"
@@ -44,6 +68,8 @@ export function parseFitamentoPhrase(text: string): FitamentoType | null {
   const lower = text.toLowerCase();
   if (/n[aã]o\s+precisa|sem\s+(?:fita|revestimento)|s[oó]\s+cortar/.test(lower) || BARE_SEM_RE.test(lower)) return 'none-explicit';
   if (/4\s*lados?|fita\s*tudo|tudo\s*fita/.test(lower)) return 'all';
+  const combined = combinedSidesType(lower);
+  if (combined) return combined;
   if (/\b(?:dois?|2)\s+lados?\s+(maior|grande)/.test(lower) || DOIS_MAIOR_SHORTHAND_RE.test(lower)) return 'maior-dois';
   if (/\b(?:dois?|2)\s+lados?\s+(menor|pequen[oa])/.test(lower) || DOIS_MENOR_SHORTHAND_RE.test(lower)) return 'menor-dois';
   if (/lado\s+(maior|grande)|parte\s+(maior|grande)/.test(lower) || UM_MAIOR_SHORTHAND_RE.test(lower)) return 'maior-um';
@@ -118,6 +144,9 @@ export function resolveFitaFromType(
     return largMaior ? { c1: false, c2: false, l1: true, l2: false } : { c1: true, c2: false, l1: false, l2: false };
   if (type === 'maior-dois')
     return largMaior ? { c1: false, c2: false, l1: true, l2: true } : { c1: true, c2: true, l1: false, l2: false };
+  if (type === 'maior-um-menor-um') return computeFitaFromCounts(comprimento, largura, 1, 1);
+  if (type === 'maior-dois-menor-um') return computeFitaFromCounts(comprimento, largura, 2, 1);
+  if (type === 'maior-um-menor-dois') return computeFitaFromCounts(comprimento, largura, 1, 2);
   if (type === 'menor-um')
     return largMenor ? { c1: false, c2: false, l1: true, l2: false } : { c1: true, c2: false, l1: false, l2: false };
   if (type === 'menor-dois')

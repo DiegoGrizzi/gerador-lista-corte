@@ -339,3 +339,11 @@ export const PIECE_SEPARATOR_RE = new RegExp(
   '[;,]\\s*(?=\\d+\\s*(?:' + QUANTITY_MARKER_WORDS + ')?\\.?\\s*[=\\-])',
   'i',
 );
+
+/**
+ * Cabeçalho de material com o tipo de fita ("filamento") no fim:
+ * "PLANO DE CORTE FRAPÊ DE 15MM FILAMENTO ABS", "NOVA IMBUIA 18MM FILAMENTO ABS",
+ * "FRAPÊ DE 15MM FILAMENTO FITA 0,45". O que vem antes de "de Nmm" é o material;
+ * o "filamento ..." do fim é a especificação da fita e não entra no nome.
+ */
+export const FILAMENTO_HEADER_RE = /^(?:plano\s+de\s+corte\s+)?(.+?)\s+(?:de\s+)?(\d+(?:[.,]\d+)?)\s*mm\s+filamento\b.*$/i;

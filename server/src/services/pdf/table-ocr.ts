@@ -99,3 +99,26 @@ export async function recognizeWords(tesseractPath: string, lang: string, imageP
     await cleanupTempFile(outputTsvPath);
   }
 }
+
+/**
+ * Lê UMA linha curta de números (ex: a medida "900 x 370" da legenda de um
+ * plano de corte), com só dígitos, ponto, vírgula, "x" e espaço permitidos.
+ * Devolve o texto lido, ou vazio se o Tesseract falhar.
+ */
+export async function recognizeNumberLine(tesseractPath: string, lang: string, imagePath: string): Promise<string> {
+  try {
+    const stdout = await runTesseractCli(tesseractPath, [
+      imagePath,
+      'stdout',
+      '-l',
+      lang,
+      '--psm',
+      '7',
+      '-c',
+      'tessedit_char_whitelist=0123456789.,xX ',
+    ]);
+    return stdout.trim();
+  } catch {
+    return '';
+  }
+}

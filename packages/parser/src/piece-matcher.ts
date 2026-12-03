@@ -507,7 +507,7 @@ export function buildPieceFromMatch(
     fitaType,
     customFita,
     isOverride,
-    note: isOverride ? (fitaNote || suffix || tailPhrase).trim() : '',
+    note: isOverride ? (fitaNote || suffix || tailPhrase).trim().replace(/^[\s,;:.\-–]+/, '') : '',
   };
   const cmDecimals = cmDecimalsOf(dimensionMatch[1]!, dimensionMatch[3]!);
   if (cmDecimals) piece.cmDecimals = cmDecimals;

@@ -5,7 +5,7 @@ import sharp from 'sharp';
 
 import { recognizeWords } from '../pdf/table-ocr.js';
 import { cleanupTempFile, writeTempImage } from '../temp-file.js';
-import { hasSideBySideGroups, reconstructColumnGroups } from './column-groups.js';
+import { hasSideBySideGroups, hasUnitCards, reconstructColumnGroups, summaryFromPlainText } from './column-groups.js';
 import { OcrFailureError, type OcrProvider, type OcrResult } from './types.js';
 
 /**
@@ -128,8 +128,11 @@ export class TesseractOcrProvider implements OcrProvider {
   private async recognizeColumns(imageBuffer: Buffer, plain: OcrResult): Promise<OcrResult> {
     const imagePath = await writeTempImage(imageBuffer, '.png');
     try {
-      const text = reconstructColumnGroups(await recognizeWords(this.tesseractPath, this.lang, imagePath, 3));
-      return text ? { text } : plain;
+      const columns = reconstructColumnGroups(await recognizeWords(this.tesseractPath, this.lang, imagePath, 3));
+      if (!columns) return plain;
+      // Cartões "(N un.)": as medidas completas estão no "Resumo do corte", que vai depois das colunas.
+      const summary = hasUnitCards(columns) ? summaryFromPlainText(plain.text) : null;
+      return { text: summary ? columns + '\n\n' + summary : columns };
     } catch {
       return plain;
     } finally {

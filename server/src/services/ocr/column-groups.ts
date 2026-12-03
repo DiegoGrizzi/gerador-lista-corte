@@ -8,20 +8,44 @@
  *      66 cm (A) x 31 cm (L)     47 cm (A) x 31 cm (L)
  *      MDF branco 15 mm          MDF branco 15 mm
  *
+ * ou, em "cartões", com a quantidade entre parênteses ("(2 un.)") e a medida
+ * só no desenho (as medidas completas ficam num "Resumo do corte" embaixo).
+ *
  * O texto corrido do Tesseract lê isso linha por linha atravessando as
  * colunas ("2 peças 3 peças", "MDF branco 15 mm MDF branco 15 mm") e mistura os
  * grupos. Aqui as palavras ficam com a posição e cada coluna vira um bloco
  * seu: quantidade, medida, material e, por último, a frase de fita que fica
- * em cima do bloco no desenho. Só entra em ação quando o texto corrido tem duas
- * quantidades ("N peças") na mesma linha: foto de tabela ou de lista comum não
- * muda.
+ * em cima do bloco no desenho. Quando uma coluna tem mais de uma chamada de
+ * fita (uma por peça desenhada, todas iguais), vale a que o OCR leu melhor.
+ * Só entra em ação quando o texto corrido tem duas quantidades na mesma linha:
+ * foto de tabela ou de lista comum não muda.
  * ---------------------------------------------------------------------------
  */
 import type { OcrWord } from '../pdf/table-reconstruct.js';
 
-/** Duas ou mais quantidades "N peças" na mesma linha do texto corrido: grupos lado a lado. */
+const PECAS_RE = /\b\d+\s*pe[çc]as?\b/gi;
+const UN_RE = /\(\s*\d+\s*un\.?\s*\)/gi;
+
+/** Duas ou mais quantidades ("N peças" ou "(N un.)") na mesma linha do texto corrido: grupos lado a lado. */
 export function hasSideBySideGroups(text: string): boolean {
-  return text.split('\n').some((line) => (line.match(/\b\d+\s*pe[çc]as?\b/gi) ?? []).length >= 2);
+  return text.split('\n').some((line) => (line.match(PECAS_RE) ?? []).length >= 2 || (line.match(UN_RE) ?? []).length >= 2);
+}
+
+/** Verdadeiro se o texto tem cartões "(N un.)": as medidas completas estão no resumo, não nas colunas. */
+export function hasUnitCards(text: string): boolean {
+  return /^\(\s*\d+\s*un\.?\s*\)$/im.test(text);
+}
+
+/** O texto corrido a partir do "Resumo do corte" (sem a legenda da fita de borda), ou null. */
+export function summaryFromPlainText(plain: string): string | null {
+  const lines = plain.split('\n');
+  const start = lines.findIndex((line) => /^\W*resumo\b/i.test(line.trim()));
+  if (start < 0) return null;
+  return lines
+    .slice(start)
+    .filter((line) => !/indica[çc][ãa]o\s+da\s+fita/i.test(line))
+    .join('\n')
+    .trim();
 }
 
 interface Line {
@@ -44,6 +68,32 @@ function groupIntoLines(words: OcrWord[]): Line[] {
 
 const lineText = (words: OcrWord[]): string => words.map((word) => word.text).join(' ');
 
+/** Quantas peças "legíveis" tem o texto de uma chamada de fita: dígitos e palavras de verdade. */
+function captionScore(text: string): number {
+  return (text.match(/\d/g) ?? []).length * 2 + (text.match(/\b(?:fitar?|lado|de|cm|em|cada|pe[çc]a|e)\b/gi) ?? []).length;
+}
+
+/**
+ * A chamada de fita de uma coluna. Cada peça desenhada tem a sua chamada, todas
+ * iguais, lado a lado: separa pelas palavras "Fitar" e fica com a que o OCR leu melhor.
+ */
+function captionText(words: OcrWord[], height: number): string {
+  const starts = words.filter((word) => /^fit/i.test(word.text)).map((word) => word.left).sort((a, b) => a - b);
+  const textOf = (own: OcrWord[]): string => groupIntoLines(own).map((line) => lineText(line.words)).join(' ');
+  if (starts.length < 2) return textOf(words);
+  const margin = height * 1.5; // o texto de baixo da chamada começa um pouco antes do "Fitar" dela
+  const callouts = starts.map((start, index) =>
+    words.filter((word) => {
+      const wordStart = word.left;
+      const after = wordStart >= start - margin;
+      const next = starts[index + 1];
+      return after && (next == null || wordStart < next - margin);
+    }),
+  );
+  const texts = callouts.map(textOf);
+  return texts.reduce((best, text) => (captionScore(text) > captionScore(best) ? text : best), texts[0]!);
+}
+
 /**
  * Reescreve o texto de cada coluna na ordem de leitura de um grupo (quantidade,
  * medida, material, fita). Devolve null quando não acha pelo menos dois
@@ -52,28 +102,48 @@ const lineText = (words: OcrWord[]): string => words.map((word) => word.text).jo
 export function reconstructColumnGroups(words: OcrWord[]): string | null {
   const lines = groupIntoLines(words);
 
-  // Âncoras: o "N" de cada "N peças".
+  // Âncoras: a quantidade de cada grupo, "N peças" ou "(N un.)".
   const anchors: Array<{ left: number; top: number; height: number }> = [];
   for (const line of lines) {
     line.words.forEach((word, index) => {
       const next = line.words[index + 1];
-      if (/^\d+$/.test(word.text) && next && /^pe[çc]as?$/i.test(next.text)) {
-        anchors.push({ left: word.left, top: word.top, height: Math.max(word.height, next.height) });
-      }
+      if (!next) return;
+      // "Peça 1 Peça 2 ..." (títulos das colunas) não é quantidade: o número vem logo depois de "Peça".
+      const previous = line.words[index - 1];
+      // (O "peças" da coluna ao lado também vem antes, mas bem longe: só conta se estiver colado.)
+      const afterPecaWord =
+        !!previous && /^pe[çc]as?$/i.test(previous.text) && word.left - (previous.left + previous.width) < word.height * 1.5;
+      const isPecas = /^\d+$/.test(word.text) && /^pe[çc]as?$/i.test(next.text) && !afterPecaWord;
+      const isUnits = /^\(\d+$/.test(word.text) && /^un\.?\)$/i.test(next.text);
+      if (isPecas || isUnits) anchors.push({ left: word.left, top: word.top, height: Math.max(word.height, next.height) });
     });
   }
   if (anchors.length < 2) return null;
-  const rowTop = Math.min(...anchors.map((anchor) => anchor.top));
-  const height = anchors.reduce((sum, anchor) => sum + anchor.height, 0) / anchors.length;
-  const row = anchors.filter((anchor) => Math.abs(anchor.top - rowTop) <= height);
-  if (row.length < 2 || row.length !== anchors.length) return null; // só uma fileira de grupos
+  // A fileira das quantidades é a que tem mais âncoras na mesma altura ("2 peças" soltas do
+  // resumo, uma por linha, não formam fileira). Duas fileiras empatadas: não arrisca.
+  const rows = anchors
+    .map((anchor) => anchors.filter((other) => Math.abs(other.top - anchor.top) <= Math.max(anchor.height, other.height)))
+    .sort((a, b) => b.length - a.length);
+  const row = rows[0]!;
+  if (row.length < 2) return null;
+  const tied = rows.find((other) => other.length === row.length && !other.every((anchor) => row.includes(anchor)));
+  if (tied) return null; // duas fileiras de grupos
+  const rowTop = Math.min(...row.map((anchor) => anchor.top));
+  const height = row.reduce((sum, anchor) => sum + anchor.height, 0) / row.length;
 
-  // Faixa do desenho: a frase de fita fica até ~8 linhas acima das quantidades; o material, logo abaixo.
+  // Faixa do desenho: a frase de fita fica até ~8 linhas acima das quantidades; o material, logo abaixo
+  // (e a continuação dele, "ou 6 mm (fundo)", na linha seguinte).
   const bandTop = rowTop - height * 8;
-  const materialLine = lines
-    .filter((line) => line.top > rowTop && line.top < rowTop + height * 8 && /^mdf\b/i.test(line.words[0]?.text ?? ''))
+  const lastBodyLine = lines
+    .filter(
+      (line) =>
+        line.top > rowTop &&
+        line.top < rowTop + height * 8 &&
+        /^(?:mdf|ou)\b/i.test(line.words[0]?.text ?? '') &&
+        line.words.length >= 2,
+    )
     .pop();
-  const bandBottom = (materialLine?.top ?? rowTop + height * 4) + height * 1.8;
+  const bandBottom = (lastBodyLine?.top ?? rowTop + height * 4) + height * 1.3;
   const inBand = lines.filter((line) => line.top >= bandTop && line.top <= bandBottom);
 
   // Colunas: os vãos largos entre as palavras da fileira da quantidade até o material.
@@ -97,13 +167,21 @@ export function reconstructColumnGroups(words: OcrWord[]): string | null {
   const blocks: string[] = [];
   for (let column = 0; column < row.length; column++) {
     const body: string[] = [];
-    const caption: string[] = [];
+    const captionWords: OcrWord[] = [];
     for (const line of inBand) {
       const own = line.words.filter((word) => columnOf(word) === column);
       if (own.length === 0) continue;
-      (line.top < rowTop - height * 0.6 ? caption : body).push(lineText(own));
+      if (line.top < rowTop - height * 0.6) {
+        captionWords.push(...own);
+        continue;
+      }
+      const text = lineText(own);
+      // "MDF branco 3 mm" quebrado em duas linhas: "ou 6 mm (fundo)" continua a de cima.
+      if (/^ou\b/i.test(text) && body.length > 0) body[body.length - 1] += ' ' + text;
+      else body.push(text);
     }
-    blocks.push([...body, ...(caption.length > 0 ? [caption.join(' ')] : [])].join('\n'));
+    const caption = captionWords.length > 0 ? captionText(captionWords, height) : '';
+    blocks.push([...body, ...(caption ? [caption] : [])].join('\n'));
   }
   return blocks.join('\n\n');
 }

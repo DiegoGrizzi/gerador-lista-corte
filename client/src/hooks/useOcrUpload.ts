@@ -21,6 +21,7 @@
 
 import { useCallback, useRef, useState, type Dispatch } from 'react';
 import { requestOcr } from '../lib/api/ocr.js';
+import { listCarriesMaterial } from '../lib/vision/list-carries-material.js';
 import { buildMaterialHeader, reformatTableText } from '../lib/vision/reformat-table-text.js';
 import type { CutListAction } from '../state/types.js';
 
@@ -164,6 +165,11 @@ export function useOcrUpload(dispatch: Dispatch<CutListAction>): UseOcrUploadRes
                 isError: true,
               });
             }
+          } else if (text.trim() && listCarriesMaterial(text)) {
+            // Não é uma tabela, mas é uma lista que o leitor entende inteira e que já traz o
+            // material (ex: o desenho em blocos "2 peças / 66 cm (A) x 31 cm (L) / MDF branco
+            // 15 mm"): vai direto para a mensagem, sem perguntar o material nem avisar de erro.
+            blocks.push(text.trim());
           } else if (text.trim()) {
             // O OCR leu algo, mas não bateu com nenhum formato de tabela
             // conhecido — em vez de descartar tudo, joga o texto bruto na

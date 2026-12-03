@@ -3,7 +3,9 @@ import { promises as fs } from 'node:fs';
 
 import sharp from 'sharp';
 
+import { recognizeWords } from '../pdf/table-ocr.js';
 import { cleanupTempFile, writeTempImage } from '../temp-file.js';
+import { hasSideBySideGroups, reconstructColumnGroups } from './column-groups.js';
 import { OcrFailureError, type OcrProvider, type OcrResult } from './types.js';
 
 /**
@@ -114,6 +116,28 @@ export class TesseractOcrProvider implements OcrProvider {
    * primeiro e comparar o resultado é o sinal confiável.
    */
   async recognize(rawImageBuffer: Buffer): Promise<OcrResult> {
+    const result = await this.recognizeText(rawImageBuffer);
+    return hasSideBySideGroups(result.text) ? await this.recognizeColumns(rawImageBuffer, result) : result;
+  }
+
+  /**
+   * Desenho com grupos de peças lado a lado: o texto corrido mistura as colunas, então
+   * refaz a leitura com a posição das palavras e reescreve cada coluna como um bloco (ver
+   * column-groups.ts). Se não der para separar as colunas, fica o texto corrido de antes.
+   */
+  private async recognizeColumns(imageBuffer: Buffer, plain: OcrResult): Promise<OcrResult> {
+    const imagePath = await writeTempImage(imageBuffer, '.png');
+    try {
+      const text = reconstructColumnGroups(await recognizeWords(this.tesseractPath, this.lang, imagePath, 3));
+      return text ? { text } : plain;
+    } catch {
+      return plain;
+    } finally {
+      await cleanupTempFile(imagePath);
+    }
+  }
+
+  private async recognizeText(rawImageBuffer: Buffer): Promise<OcrResult> {
     const firstAttempt = await this.recognizeOnce(rawImageBuffer);
     if (firstAttempt.text.trim().length >= MIN_USEFUL_TEXT_CHARS) return firstAttempt;
 

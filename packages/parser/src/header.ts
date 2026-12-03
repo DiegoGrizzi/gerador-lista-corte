@@ -40,6 +40,9 @@ const BARE_MM_RE = /(\d+(?:[.,]\d+)?)\s*mm\b/i;
 /** "de" abreviado para "d" e sem unidade (ex: "MDF branco d 15") — último recurso de extractHeaderInfo. */
 const SHORT_D_THICKNESS_RE = /\bd\s+(\d+(?:[.,]\d+)?)\b/i;
 
+/** "3 mm ou 6 mm": duas espessuras possíveis para o mesmo material. */
+const ALTERNATIVE_THICKNESS_RE = /(\d+(?:[.,]\d+)?)\s*mm\s+ou\s+(\d+(?:[.,]\d+)?)\s*mm/i;
+
 /**
  * Extrai de uma linha de material (contém "MDF"): o nome do material sem
  * a espessura/fitamento embutidos, o tipo de fitamento padrão do bloco
@@ -48,7 +51,14 @@ const SHORT_D_THICKNESS_RE = /\bd\s+(\d+(?:[.,]\d+)?)\b/i;
  *     → { material: "MDF titânio", fitamento: "maior-um", thickness: 15 }
  */
 export function extractHeaderInfo(rawLine: string): HeaderInfo {
-  const withoutParens = rawLine.replace(/[()]/g, ' ').trim();
+  let withoutParens = rawLine.replace(/[()]/g, ' ').trim();
+  // "MDF branco 3 mm ou 6 mm": a lista não decide; vale a maior (fundo costuma ser 6) e a peça avisa.
+  const alternatives = ALTERNATIVE_THICKNESS_RE.exec(withoutParens);
+  let thicknessOptions: number[] | undefined;
+  if (alternatives) {
+    thicknessOptions = [toNumber(alternatives[1]!), toNumber(alternatives[2]!)];
+    withoutParens = withoutParens.replace(alternatives[0], Math.max(...thicknessOptions) + 'mm');
+  }
   const fitamento = parseFitamentoPhrase(withoutParens);
   const thicknessMatch =
     withoutParens.match(THICKNESS_SUFFIX_RE) || withoutParens.match(BARE_MM_RE) || withoutParens.match(SHORT_D_THICKNESS_RE);
@@ -63,7 +73,13 @@ export function extractHeaderInfo(rawLine: string): HeaderInfo {
     .trim();
   const funcao = splitTrailingFuncao(material);
   if (funcao) material = funcao.material;
-  return { material, fitamento, thickness, ...(funcao ? { funcao: funcao.funcao } : {}) };
+  return {
+    material,
+    fitamento,
+    thickness,
+    ...(funcao ? { funcao: funcao.funcao } : {}),
+    ...(thicknessOptions ? { thicknessOptions } : {}),
+  };
 }
 
 const FURNITURE_WORDS_RE = ENVIRONMENT_OR_FURNITURE_KEYWORDS.map((word) => word.replace(/[-\s]/g, '[-\\s]'))

@@ -434,3 +434,62 @@ export function normalizeMeterNotation(text: string): string {
 export function normalizeThicknessUnitTypos(text: string): string {
   return text.replace(/(\d)\s*(?:mlm|mmm)\b/gi, '$1mm');
 }
+
+/** "2 peças", "1 peça (fundo)": a quantidade do grupo, com o papel das peças entre parênteses (opcional). */
+const DIAGRAM_QTY_RE = /^(\d+)\s*pe[çc]as?(?:\s*\(\s*([^)]*?)\s*\))?\s*\.?$/i;
+/** "66 cm (A) x 31 cm (L)": cada medida marcada com o que é — A (altura) ou C (comprimento) e L (largura). "em" é o OCR lendo "cm". */
+const DIAGRAM_DIMS_RE =
+  /^(\d+(?:[.,]\d+)?)\s*(cm|mm|em)?\s*\(\s*([ACL])\s*\)\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*(cm|mm|em)?\s*\(\s*([ACL])\s*\)\s*\.?$/i;
+/** Frase de fita pela medida: "Fitar 1 lado de 66 cm e 1 lado de 31 cm em cada peça". */
+const DIAGRAM_FITA_RE = /\bfit\w*\b.*\b(?:um|uma|1|dois|duas|2)\s+lados?\b/i;
+
+/**
+ * Lista escrita em blocos, um por tamanho de peça (ou lida de um desenho):
+ *
+ *   2 peças
+ *   66 cm (A) x 31 cm (L)
+ *   MDF branco 15 mm
+ *   Fitar 1 lado de 66 cm e 1 lado de 31 cm em cada peça
+ *
+ * vira a linha do material seguida de "2=66cm x 31cm Fitar 1 lado de 66 cm e 1
+ * lado de 31 cm", que o leitor já sabe ler. (A) é a altura, o comprimento da peça
+ * (C também vale) e (L) a largura, na ordem em que vierem. O papel entre
+ * parênteses depois de "peça" ("1 peça (fundo)") vira a Função.
+ */
+export function normalizeDiagramBlocks(text: string): string {
+  const lines = text.split('\n');
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const qty = DIAGRAM_QTY_RE.exec(lines[i]!.trim());
+    let j = i + 1;
+    while (qty && j < lines.length && lines[j]!.trim() === '') j++;
+    const dims = qty ? DIAGRAM_DIMS_RE.exec(lines[j]?.trim() ?? '') : null;
+    if (!qty || !dims || /^L$/i.test(dims[3]!) === /^L$/i.test(dims[6]!)) {
+      out.push(lines[i]!);
+      continue;
+    }
+    const firstIsLargura = /^L$/i.test(dims[3]!);
+    const unitOf = (raw: string | undefined): string => (raw ? (/^em$/i.test(raw) ? 'cm' : raw.toLowerCase()) : '');
+    const unit = unitOf(dims[2]) || unitOf(dims[5]);
+    const compr = firstIsLargura ? dims[4]! : dims[1]!;
+    const larg = firstIsLargura ? dims[1]! : dims[4]!;
+
+    // Logo abaixo das medidas: o material e/ou a frase de fita do grupo.
+    let material = '';
+    let fita = '';
+    let k = j + 1;
+    for (; k < lines.length; k++) {
+      const next = lines[k]!.trim();
+      if (!material && /^mdf\b/i.test(next)) material = next;
+      else if (!fita && DIAGRAM_FITA_RE.test(next)) {
+        fita = next.replace(/\bem\s+cada\s+pe[çc]a\b/gi, '').replace(/\bapenas\b/gi, '').replace(/\s+/g, ' ').replace(/[.\s]+$/, '').trim();
+      } else break;
+    }
+    const piece = [qty[1] + '=' + compr + unit + ' x ' + larg + unit, qty[2], fita].filter(Boolean).join(' ');
+    // O material do bloco vale para as peças do bloco: vai na frente delas.
+    if (material) out.push(material);
+    out.push(piece);
+    i = k - 1;
+  }
+  return out.join('\n');
+}

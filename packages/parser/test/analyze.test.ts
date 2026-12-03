@@ -1437,3 +1437,41 @@ describe('analyzeText — lista em cm com medidas em metros e "FILAMENTO" no cab
     expect([pieces[0]!.compr, pieces[0]!.larg]).toEqual([80, 22]);
   });
 });
+
+describe('analyzeText — lista em blocos (desenho): "N peças", medidas (A) x (L), material e fita pela medida', () => {
+  const text = [
+    '2 peças',
+    '66 cm (A) x 31 cm (L)',
+    'MDF branco 15 mm',
+    'Fitar 1 lado de 66 cm e 1 lado de 31 cm em cada peça',
+    '',
+    '3 peças',
+    '47 cm (A) x 31 em (L)',
+    'MDF branco 15 mm',
+    'Fitar apenas 1 lado de 47 cm em cada peça',
+    '',
+    '1 peça (fundo)',
+    '50 cm (L) x 66 cm (A)',
+    'MDF branco 3 mm ou 6 mm',
+  ].join('\n');
+
+  it('lê quantidade, medida, material e fita de cada bloco, em cm', () => {
+    const result = analyzeText(text, makeNextId());
+    result.pieces.forEach((piece) => convertPieceToMm(piece, result.unitFactor ?? 1));
+
+    expect(result.unitFactor).toBe(10);
+    expect(result.discarded).toEqual([]);
+    expect(result.pieces.map((p) => [p.qtd, p.compr, p.larg, p.material, p.funcao, p.fita])).toEqual([
+      [2, 660, 310, 'MDF branco 15mm', '', { c1: true, c2: false, l1: true, l2: false }],
+      [3, 470, 310, 'MDF branco 15mm', '', { c1: true, c2: false, l1: false, l2: false }],
+      [1, 660, 500, 'MDF branco 6mm', 'fundo', { c1: false, c2: false, l1: false, l2: false }],
+    ]);
+  });
+
+  it('"3 mm ou 6 mm": usa 6 mm e avisa na conferência', () => {
+    const { pieces } = analyzeText(text, makeNextId());
+
+    expect(pieces[2]!.assumptions).toContain('espessura: a lista diz 3 mm ou 6 mm; usei 6 mm');
+    expect(pieces[0]!.assumptions ?? []).not.toContain('espessura: a lista diz 3 mm ou 6 mm; usei 6 mm');
+  });
+});

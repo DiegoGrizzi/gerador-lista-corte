@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   extractStatedTotal,
+  normalizeDiagramBlocks,
   normalizeMeterNotation,
   stripMeasureUnits,
   normalizeThicknessUnitTypos,
@@ -341,5 +342,49 @@ describe('normalizeMeterNotation', () => {
     for (const text of ['77.1 x 9.7', '8 x 2.20', '2,10', '1.200', '2.18', '12.50.5', '2450 x 44.3']) {
       expect(normalizeMeterNotation(text)).toBe(text);
     }
+  });
+});
+
+describe('normalizeDiagramBlocks — "N peças / medidas com (A) e (L) / material / fita"', () => {
+  const block = [
+    '2 peças',
+    '66 cm (A) x 31 cm (L)',
+    'MDF branco 15 mm',
+    'Fitar 1 lado de 66 cm e 1 lado de 31 cm em cada peça',
+  ].join('\n');
+
+  it('vira o material e uma linha de peça com a fita pela medida', () => {
+    expect(normalizeDiagramBlocks(block)).toBe(['MDF branco 15 mm', '2=66cm x 31cm Fitar 1 lado de 66 cm e 1 lado de 31 cm'].join('\n'));
+  });
+
+  it('(L) primeiro: a largura vem antes e o comprimento é a medida (A)', () => {
+    expect(normalizeDiagramBlocks('1 peça (fundo)\n50 cm (L) x 66 cm (A)')).toBe('1=66cm x 50cm fundo');
+  });
+
+  it('(C) também é o comprimento, e o OCR "em" no lugar de "cm" é lido como cm', () => {
+    expect(normalizeDiagramBlocks('3 peças\n47 em (C) x 31 em (L)')).toBe('3=47cm x 31cm');
+  });
+
+  it('"apenas" e "em cada peça" saem da frase de fita', () => {
+    expect(normalizeDiagramBlocks('3 peças\n47 cm (A) x 31 cm (L)\nFitar apenas 1 lado de 47 cm em cada peça')).toBe(
+      '3=47cm x 31cm Fitar 1 lado de 47 cm',
+    );
+  });
+
+  it('vários blocos separados por linha em branco continuam separados', () => {
+    const text = [block, '', '3 peças', '47 cm (A) x 31 cm (L)'].join('\n');
+
+    expect(normalizeDiagramBlocks(text).split('\n')).toEqual([
+      'MDF branco 15 mm',
+      '2=66cm x 31cm Fitar 1 lado de 66 cm e 1 lado de 31 cm',
+      '',
+      '3=47cm x 31cm',
+    ]);
+  });
+
+  it('não mexe em texto que não é desse formato', () => {
+    const text = ['2 peças', '66 x 31', 'MDF branco 15mm', '2=100x50', '66 cm (A) x 31 cm (A)'].join('\n');
+
+    expect(normalizeDiagramBlocks(text)).toBe(text);
   });
 });

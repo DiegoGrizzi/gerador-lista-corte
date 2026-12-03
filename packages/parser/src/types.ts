@@ -63,6 +63,8 @@ export interface HeaderInfo {
   material: string;
   fitamento: FitamentoType | null;
   thickness: number | null;
+  /** O cabeçalho deu duas espessuras ("3 mm ou 6 mm"): `thickness` é a maior e aqui estão as duas. */
+  thicknessOptions?: number[];
   /** Papel das peças que a própria linha do material informa depois do nome ("MDF branco. Fundo.", "MDF Gianduia fundos"). */
   funcao?: string;
 }

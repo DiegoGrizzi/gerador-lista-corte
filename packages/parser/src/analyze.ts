@@ -40,6 +40,7 @@ import {
   extractStatedTotal,
   stripMeasureUnits,
   resolveThreeNumberLines,
+  normalizeDiagramBlocks,
   normalizeMeterNotation,
   normalizeThicknessUnitTypos,
 } from './text-normalize.js';
@@ -161,6 +162,8 @@ export function analyzeText(
   let currentMaterial = '';
   let currentFitamentoType: FitamentoType | null = null;
   let currentThickness: number | null = null;
+  /** Material com duas espessuras possíveis ("3 mm ou 6 mm"): cada peça nova avisa qual foi usada. */
+  let currentThicknessOptions: number[] | null = null;
   let currentComplemento = '';
   let currentFuncao = '';
   let materialMentioned = false;
@@ -282,6 +285,7 @@ export function analyzeText(
     if (thicknessVal != null)
       declaredMaterials.push({ material: materialText, thickness: thicknessVal });
     pendingMaterialName = null;
+    currentThicknessOptions = null;
     pendingMaterial.forEach((entry) => {
       entry.material = materialText;
     });
@@ -309,6 +313,15 @@ export function analyzeText(
     materialMentioned = true;
   }
 
+  /** Peça de um material com duas espessuras possíveis: avisa na conferência qual foi usada. */
+  function noteThicknessOptions(piece: RawPiece): void {
+    if (!currentThicknessOptions || piece.thicknessMm !== currentThickness) return;
+    addAssumption(
+      piece,
+      'espessura: a lista diz ' + currentThicknessOptions.map((n) => n + ' mm').join(' ou ') + '; usei ' + currentThickness + ' mm',
+    );
+  }
+
   /** Constrói e registra uma peça a partir de um resultado de tryMatchPieceLine já validado. */
   function addSinglePiece(match: PieceMatch, ctx: ParseContext): void {
     pendingMaterialName = null;
@@ -320,6 +333,7 @@ export function analyzeText(
       ctx,
     );
     built.piece.id = nextId();
+    noteThicknessOptions(built.piece);
     pieces.push(built.piece);
     if (built.explicitFita) perPieceFitaSeen = true;
     if (
@@ -386,6 +400,7 @@ export function analyzeText(
     if (overrides?.thicknessMm != null) piece.thicknessMm = overrides.thicknessMm;
     if (overrides?.customFita) piece.customFita = overrides.customFita;
     piece.id = nextId();
+    noteThicknessOptions(piece);
     pieces.push(piece);
 
     if (!piece.material) pendingMaterial.push(piece);
@@ -429,7 +444,7 @@ export function analyzeText(
   // Expande uma lista "1pc96*65. 1pc192*65. ..." (tudo numa única linha,
   // separada por ponto) em uma linha por peça, antes de mais nada — o resto
   // da função processa cada peça normalmente a partir daqui.
-  const { text: textWithoutTotal, total: statedTotal } = extractStatedTotal(text);
+  const { text: textWithoutTotal, total: statedTotal } = extractStatedTotal(normalizeDiagramBlocks(text));
   const { text: textWithoutUnits, unitFactor: measureUnitFactor } = stripMeasureUnits(
     normalizeDotAfterQuantity(
       stripWhatsAppExportPrefixes(normalizeMeterNotation(normalizeThicknessUnitTypos(textWithoutTotal))),
@@ -840,6 +855,7 @@ export function analyzeText(
       setNewMaterial(headerInfo.material, headerInfo.fitamento, headerInfo.thickness);
       // "MDF de 06 mm branco. Fundo.": o que vem depois do nome é o papel das peças.
       if (headerInfo.funcao) currentFuncao = headerInfo.funcao;
+      currentThicknessOptions = headerInfo.thicknessOptions ?? null;
       return;
     }
 

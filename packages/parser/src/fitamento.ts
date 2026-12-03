@@ -83,7 +83,7 @@ export function parseFitamentoPhrase(text: string): FitamentoType | null {
  * levados junto, para sumirem do que sobra da linha.
  */
 const FITA_SIDES_PART_RE =
-  /(?:\bfit\w*\s+(?:em\s+)?)?(?:(?:\be\b|[,;])\s*)?\b(um|uma|1|dois|duas|2)\s+lados?\s+(?:d[eoa]\s+)?(\d+(?:[.,]\d+)?)(?![\d.,]\d)/gi;
+  /(?:\bfit\w*\s+(?:em\s+)?)?(?:(?:\be\b|[,;])\s*)?\b(um|uma|1|dois|duas|2)\s+lados?\s+(?:d[eoa]\s+)?(\d+(?:[.,]\d+)?)(?:\s*(?:cm|mm)\b)?(?![\d.,]\d)/gi;
 
 /**
  * Fita pela medida do lado: "Fita 1 lado 163" numa peça 163 x 55 = uma borda

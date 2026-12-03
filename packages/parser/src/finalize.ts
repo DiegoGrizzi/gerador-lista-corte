@@ -95,6 +95,10 @@ export function finalizePiece(piece: RawPiece): Piece {
     : { c1: false, c2: false, l1: false, l2: false };
   // Código "3L" numa peça fina não tem o que perguntar: ela não leva fita.
   if (!canHaveFita) {
+    // A lista pediu fita nesta peça ("fitar 1 lado de 40 cm") mas ela é fina demais: some, e a conferência avisa.
+    if (piece.customFita && (piece.customFita.c1 || piece.customFita.c2 || piece.customFita.l1 || piece.customFita.l2)) {
+      addAssumption(piece, 'fita pedida, mas peça de ' + piece.thicknessMm + 'mm não leva fita');
+    }
     piece.pendingThreeLados = false;
     // A espessura pode só ter sido conhecida depois de a peça já ter sido marcada.
     delete piece.fitaUnknown;

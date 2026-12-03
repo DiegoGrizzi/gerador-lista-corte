@@ -1475,3 +1475,75 @@ describe('analyzeText — lista em blocos (desenho): "N peças", medidas (A) x (
     expect(pieces[0]!.assumptions ?? []).not.toContain('espessura: a lista diz 3 mm ou 6 mm; usei 6 mm');
   });
 });
+
+describe('analyzeText — desenho em cartões com "Resumo do corte"', () => {
+  const text = [
+    '(2 un.)',
+    'MDF branco 15 mm',
+    'Fitar 1 lado de 66 cm',
+    '',
+    '(3 un.)',
+    'MDF branco 15 mm',
+    'Fitar 1 lado de 47 cm',
+    '',
+    '(2 un.)',
+    'MDF branco 3 mm ou 6 mm (fundo)',
+    'Fitar 1 lado de 40 cm',
+    '',
+    '(1 un.)',
+    'MDF branco 3 mm ou 6 mm (fundo)',
+    '',
+    'Resumo do corte:',
+    '* 2 peças de 66x 51 cm: fitar 1 lado de 66 cm (lado da altura).',
+    '',
+    '3 peças de 47 x 51 cm: fitar 1 lado de 47 cm (lado da altura).',
+    '2 peças de 11 x 40 cm: fitar 1 lado de 40 cm.',
+    '1 peça de fundo: 66 x 50 cm, sem fita.',
+  ].join('\n');
+
+  it('medidas e fita do resumo, material do cartão de cada grupo, e "Resumo do corte" não vira Função', () => {
+    const result = analyzeText(text, makeNextId());
+    result.pieces.forEach((piece) => convertPieceToMm(piece, result.unitFactor ?? 1));
+
+    expect(result.discarded).toEqual([]);
+    expect(result.pieces.map((p) => [p.qtd, p.compr, p.larg, p.material, p.funcao, p.fita])).toEqual([
+      [2, 660, 510, 'MDF branco 15mm', '', { c1: true, c2: false, l1: false, l2: false }],
+      [3, 470, 510, 'MDF branco 15mm', '', { c1: true, c2: false, l1: false, l2: false }],
+      [2, 110, 400, 'MDF branco 6mm', 'Fundo', { c1: false, c2: false, l1: false, l2: false }],
+      [1, 660, 500, 'MDF branco 6mm', 'fundo', { c1: false, c2: false, l1: false, l2: false }],
+    ]);
+  });
+
+  it('fita pedida em peça de 6 mm: some, e a conferência avisa', () => {
+    const { pieces } = analyzeText(text, makeNextId());
+
+    expect(pieces[2]!.assumptions).toContain('fita pedida, mas peça de 6mm não leva fita');
+    expect(pieces[3]!.assumptions ?? []).not.toContain('fita pedida, mas peça de 6mm não leva fita');
+  });
+});
+
+describe('analyzeText — duas peças desenhadas com a chamada de fita repetida', () => {
+  it('lê a fita das duas medidas mesmo com lixo do OCR depois da frase', () => {
+    const text = [
+      '2 peças',
+      '40 cm (A) x 31 em (L)',
+      'MDF branco 15 mm',
+      'Fitar 1 lado de 40 cm 1 lado de 31 cm em cada peça EM se',
+    ].join('\n');
+
+    const { pieces } = analyzeText(text, makeNextId());
+    pieces.forEach((piece) => convertPieceToMm(piece, 10));
+
+    expect(pieces.map((p) => [p.qtd, p.compr, p.larg, p.material, p.funcao, p.fita])).toEqual([
+      [2, 400, 310, 'MDF branco 15mm', '', { c1: true, c2: false, l1: true, l2: false }],
+    ]);
+  });
+});
+
+describe('analyzeText — observação de fita sem pontuação sobrando na frente', () => {
+  it('"1 peça de fundo: 66 x 50 cm, sem fita." guarda "sem fita." e não ", sem fita."', () => {
+    const { pieces } = analyzeText('MDF branco 15mm\n1 peça de fundo: 66 x 50 cm, sem fita.', makeNextId());
+
+    expect(pieces[0]!.note).toBe('sem fita.');
+  });
+});

@@ -482,7 +482,11 @@ export function normalizeDiagramBlocks(text: string): string {
       const next = lines[k]!.trim();
       if (!material && /^mdf\b/i.test(next)) material = next;
       else if (!fita && DIAGRAM_FITA_RE.test(next)) {
-        fita = next.replace(/\bem\s+cada\s+pe[çc]a\b/gi, '').replace(/\bapenas\b/gi, '').replace(/\s+/g, ' ').replace(/[.\s]+$/, '').trim();
+        // Só as partes "N lado(s) de <medida>": o resto ("apenas", "em cada peça", lixo do OCR) não entra.
+        const parts = next.match(/\b(?:um|uma|1|dois|duas|2)\s+lados?\s+(?:d[eoa]\s+)?\d+(?:[.,]\d+)?(?:\s*(?:cm|mm)\b)?/gi);
+        fita = parts
+          ? 'Fitar ' + parts.join(' e ')
+          : next.replace(/\bem\s+cada\s+pe[çc]a\b/gi, '').replace(/\bapenas\b/gi, '').replace(/\s+/g, ' ').replace(/[.\s]+$/, '').trim();
       } else break;
     }
     const piece = [qty[1] + '=' + compr + unit + ' x ' + larg + unit, qty[2], fita].filter(Boolean).join(' ');
@@ -492,4 +496,40 @@ export function normalizeDiagramBlocks(text: string): string {
     i = k - 1;
   }
   return out.join('\n');
+}
+
+/** "(2 un.)": a quantidade de um cartão, que no desenho não traz as medidas. */
+const CARD_QTY_RE = /^\(\s*\d+\s*un\.?\s*\)$/i;
+/** "2 peças de 66 x 51 cm: fitar 1 lado de 66 cm": uma linha do "Resumo do corte" (pode vir com marcador na frente). */
+const SUMMARY_ITEM_RE = /^[\s*•·\-–]*(\d+)\s*pe[çc]as?\s+de\s+/i;
+
+/**
+ * Lista desenhada em cartões ("(2 un.)", "MDF branco 15 mm", "Fitar 1 lado de 66 cm")
+ * mais um "Resumo do corte" com as medidas de cada grupo, na mesma ordem. Os
+ * cartões só trazem o material; o resumo, a quantidade, a medida e a fita. Junta o
+ * k-ésimo cartão com a k-ésima linha do resumo: o material do cartão vem na frente
+ * da linha. Se a conta de cartões e de linhas não fecha, não mexe em nada.
+ */
+export function normalizeCardSummary(text: string): string {
+  const lines = text.split('\n');
+  const summaryAt = lines.findIndex((line) => /^\W*resumo\b/i.test(line.trim()));
+  if (summaryAt < 0) return text;
+
+  const cards: Array<{ start: number; material: string }> = [];
+  for (let i = 0; i < summaryAt; i++) {
+    if (!CARD_QTY_RE.test(lines[i]!.trim())) continue;
+    let material = '';
+    for (let j = i + 1; j < summaryAt && lines[j]!.trim() !== ''; j++) {
+      if (!material && /^mdf\b/i.test(lines[j]!.trim())) material = lines[j]!.trim();
+    }
+    cards.push({ start: i, material });
+  }
+  const items = lines.slice(summaryAt + 1).filter((line) => SUMMARY_ITEM_RE.test(line.trim()));
+  if (cards.length === 0 || cards.length !== items.length) return text;
+
+  const paired = items.flatMap((item, index) => {
+    const line = item.trim().replace(/^[*•·\-–\s]+/, '').replace(/\(\s*lado\s+d[ao]\s+\w+\s*\)/gi, '').replace(/\s+([.,;:])/g, '$1').replace(/\s+/g, ' ').trim();
+    return cards[index]!.material ? [cards[index]!.material, line] : [line];
+  });
+  return [...lines.slice(0, cards[0]!.start), ...paired].join('\n');
 }

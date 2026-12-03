@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   extractStatedTotal,
+  normalizeCardSummary,
   normalizeDiagramBlocks,
   normalizeMeterNotation,
   stripMeasureUnits,
@@ -386,5 +387,56 @@ describe('normalizeDiagramBlocks — "N peças / medidas com (A) e (L) / materia
     const text = ['2 peças', '66 x 31', 'MDF branco 15mm', '2=100x50', '66 cm (A) x 31 cm (A)'].join('\n');
 
     expect(normalizeDiagramBlocks(text)).toBe(text);
+  });
+});
+
+describe('normalizeDiagramBlocks — a frase de fita só leva as partes "N lado(s) de <medida>"', () => {
+  it('lixo do OCR depois da frase não vira Função', () => {
+    const text = '2 peças\n40 cm (A) x 31 cm (L)\nMDF branco 15 mm\nFitar 1 lado de 40 cm 1 lado de 31 cm em cada peça EM se';
+
+    expect(normalizeDiagramBlocks(text)).toBe(['MDF branco 15 mm', '2=40cm x 31cm Fitar 1 lado de 40 cm e 1 lado de 31 cm'].join('\n'));
+  });
+});
+
+describe('normalizeCardSummary — cartões "(N un.)" + "Resumo do corte"', () => {
+  const text = [
+    '(2 un.)',
+    'MDF branco 15 mm',
+    'Fitar 1 lado de 66 cm',
+    '',
+    '(3 un.)',
+    'MDF branco 15 mm',
+    'Fitar 1 lado de 47 cm',
+    '',
+    '(1 un.)',
+    'MDF branco 3 mm ou 6 mm (fundo)',
+    '',
+    'Resumo do corte:',
+    '* 2 peças de 66x 51 cm: fitar 1 lado de 66 cm (lado da altura).',
+    '',
+    '3 peças de 47 x 51 cm: fitar 1 lado de 47 cm (lado da altura).',
+    '1 peça de fundo: 66 x 50 cm, sem fita.',
+  ].join('\n');
+
+  it('o material do k-ésimo cartão vai na frente da k-ésima linha do resumo', () => {
+    expect(normalizeCardSummary(text).split('\n')).toEqual([
+      'MDF branco 15 mm',
+      '2 peças de 66x 51 cm: fitar 1 lado de 66 cm.',
+      'MDF branco 15 mm',
+      '3 peças de 47 x 51 cm: fitar 1 lado de 47 cm.',
+      'MDF branco 3 mm ou 6 mm (fundo)',
+      '1 peça de fundo: 66 x 50 cm, sem fita.',
+    ]);
+  });
+
+  it('se a conta de cartões e de linhas do resumo não fecha, não mexe em nada', () => {
+    const uneven = text.replace('(1 un.)\nMDF branco 3 mm ou 6 mm (fundo)\n', '');
+
+    expect(normalizeCardSummary(uneven)).toBe(uneven);
+  });
+
+  it('sem "Resumo", ou sem cartões, devolve o texto como está', () => {
+    expect(normalizeCardSummary('(2 un.)\nMDF branco 15 mm')).toBe('(2 un.)\nMDF branco 15 mm');
+    expect(normalizeCardSummary('Resumo do corte:\n2 peças de 66 x 51 cm')).toBe('Resumo do corte:\n2 peças de 66 x 51 cm');
   });
 });

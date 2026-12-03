@@ -40,6 +40,7 @@ import {
   extractStatedTotal,
   stripMeasureUnits,
   resolveThreeNumberLines,
+  normalizeCardSummary,
   normalizeDiagramBlocks,
   normalizeMeterNotation,
   normalizeThicknessUnitTypos,
@@ -134,6 +135,8 @@ const NON_SECTION_LABELS = [
   'cliente',
   'data',
   'medidas',
+  'resumo',
+  'resumo do corte',
 ];
 
 /**
@@ -444,7 +447,7 @@ export function analyzeText(
   // Expande uma lista "1pc96*65. 1pc192*65. ..." (tudo numa única linha,
   // separada por ponto) em uma linha por peça, antes de mais nada — o resto
   // da função processa cada peça normalmente a partir daqui.
-  const { text: textWithoutTotal, total: statedTotal } = extractStatedTotal(normalizeDiagramBlocks(text));
+  const { text: textWithoutTotal, total: statedTotal } = extractStatedTotal(normalizeCardSummary(normalizeDiagramBlocks(text)));
   const { text: textWithoutUnits, unitFactor: measureUnitFactor } = stripMeasureUnits(
     normalizeDotAfterQuantity(
       stripWhatsAppExportPrefixes(normalizeMeterNotation(normalizeThicknessUnitTypos(textWithoutTotal))),

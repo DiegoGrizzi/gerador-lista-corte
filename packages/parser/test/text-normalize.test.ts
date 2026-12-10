@@ -3,6 +3,7 @@ import {
   extractStatedTotal,
   normalizeCardSummary,
   normalizeDiagramBlocks,
+  normalizeMaterialIntro,
   normalizeMeterNotation,
   stripMeasureUnits,
   normalizeThicknessUnitTypos,
@@ -438,5 +439,25 @@ describe('normalizeCardSummary — cartões "(N un.)" + "Resumo do corte"', () =
   it('sem "Resumo", ou sem cartões, devolve o texto como está', () => {
     expect(normalizeCardSummary('(2 un.)\nMDF branco 15 mm')).toBe('(2 un.)\nMDF branco 15 mm');
     expect(normalizeCardSummary('Resumo do corte:\n2 peças de 66 x 51 cm')).toBe('Resumo do corte:\n2 peças de 66 x 51 cm');
+  });
+});
+
+describe('normalizeMaterialIntro — material escrito à mão em duas linhas', () => {
+  it('tira o "Vê orçamento" da frente do nome do material', () => {
+    expect(normalizeMaterialIntro('Vê orçamento branco trama ')).toBe('branco trama');
+    expect(normalizeMaterialIntro('ver pedido de cinza jazz')).toBe('cinza jazz');
+    expect(normalizeMaterialIntro('Veja o orçamento para freijó trend')).toBe('freijó trend');
+  });
+
+  it('"15 mm fitada" vira a espessura e a frase de fita, em linhas separadas', () => {
+    expect(normalizeMaterialIntro('15 mm fitada')).toBe('15mm\nfitada');
+    expect(normalizeMaterialIntro('Obs peças 18mm todas fitadas ')).toBe('18mm\ntodas fitadas');
+    expect(normalizeMaterialIntro('peças de 6 mm tudo fitado.')).toBe('6mm\ntudo fitado');
+  });
+
+  it('não mexe em linhas que não são desse formato', () => {
+    const text = ['Boa tarde Taciana...', '04 peças 2500×450', 'MDF branco 15 mm', '15 mm', 'Vê orçamento 15 mm fitada'].join('\n');
+
+    expect(normalizeMaterialIntro(text)).toBe(text);
   });
 });

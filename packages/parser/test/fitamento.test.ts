@@ -297,3 +297,20 @@ describe('resolveFitaFromType — combinações', () => {
     expect(resolveFitaFromType('maior-um-menor-dois', 450, 80)).toEqual({ c1: true, c2: false, l1: true, l2: true });
   });
 });
+
+describe('parseFitamentoPhrase — "fitada" sozinho', () => {
+  it.each([
+    ['fitada', 'all'],
+    ['fitadas.', 'all'],
+    ['todas fitadas', 'all'],
+    ['tudo fitado', 'all'],
+    ['Tudo Fitado.', 'all'],
+  ])('%s -> %s', (text, expected) => {
+    expect(parseFitamentoPhrase(text)).toBe(expected);
+  });
+
+  it('"fitada" no meio de uma frase de lados continua valendo o que a frase diz', () => {
+    expect(parseFitamentoPhrase('fitada 2 lados maior')).toBe('maior-dois');
+    expect(parseFitamentoPhrase('fitado um lado maior')).toBe('maior-um');
+  });
+});

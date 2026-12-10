@@ -22,6 +22,8 @@ import type { FitamentoType, FitaState } from './types.js';
  */
 const JUNK = '[.,;:\\s]*';
 const BARE_SEM_RE = new RegExp('^' + JUNK + 'sem' + JUNK + '$');
+/** "fitada", "todas fitadas", "tudo fitado": só isso, sem dizer os lados: vale os 4 lados. */
+const BARE_FITADA_RE = new RegExp('^' + JUNK + '(?:(?:tod[ao]s?|tudo)\\s+)?fitad[ao]s?' + JUNK + '$');
 const DOIS_MAIOR_SHORTHAND_RE = new RegExp(
   '^' + JUNK + '(?:dois?|2)\\s*(?:lados?\\s+)?(?:maior(?:es)?|grandes?)' + JUNK + '$',
 );
@@ -67,7 +69,7 @@ function combinedSidesType(lower: string): FitamentoType | null {
 export function parseFitamentoPhrase(text: string): FitamentoType | null {
   const lower = text.toLowerCase();
   if (/n[aã]o\s+precisa|sem\s+(?:fita|revestimento)|s[oó]\s+cortar/.test(lower) || BARE_SEM_RE.test(lower)) return 'none-explicit';
-  if (/4\s*lados?|fita\s*tudo|tudo\s*fita/.test(lower)) return 'all';
+  if (/4\s*lados?|fita\s*tudo|tudo\s*fita/.test(lower) || BARE_FITADA_RE.test(lower)) return 'all';
   const combined = combinedSidesType(lower);
   if (combined) return combined;
   if (/\b(?:dois?|2)\s+lados?\s+(maior|grande)/.test(lower) || DOIS_MAIOR_SHORTHAND_RE.test(lower)) return 'maior-dois';

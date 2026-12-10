@@ -533,3 +533,35 @@ export function normalizeCardSummary(text: string): string {
   });
   return [...lines.slice(0, cards[0]!.start), ...paired].join('\n');
 }
+
+/** "Vê orçamento branco trama", "ver pedido de cinza jazz": o pedido na frente do nome do material. */
+const QUOTE_PREFIX_RE =
+  /^(?:v[êe]|ver|veja)\s+(?:o\s+|um\s+)?(?:or[çc]amento|pedido|cota[çc][ãa]o)\s+(?:d[eoa]s?\s+|p(?:ra|ara)\s+)?([a-zà-öø-ÿ][a-zà-öø-ÿ\s]*)$/i;
+/** "15 mm fitada", "Obs peças 18mm todas fitadas": a espessura e, na mesma linha, que é fitada. */
+const THICKNESS_FITADA_RE =
+  /^(?:obs\.?:?\s*)?(?:pe[çc]as?\s+)?(?:de\s+)?(\d+(?:[.,]\d+)?)\s*(?:mm|ml)\s+((?:tod[ao]s?\s+|tudo\s+)?fitad[ao]s?)\s*\.?$/i;
+
+/**
+ * Cabeçalho de material escrito à mão em duas linhas:
+ *
+ *   Vê orçamento branco trama
+ *   15 mm fitada
+ *
+ * vira "branco trama" / "15mm" / "fitada": o nome do material sem o pedido na
+ * frente, a espessura numa linha própria (o que o leitor já entende) e a frase
+ * de fita. "Obs peças 18mm todas fitadas" no meio da lista também vira a
+ * espessura nova e a fita: o material continua o de antes.
+ */
+export function normalizeMaterialIntro(text: string): string {
+  return text
+    .split('\n')
+    .flatMap((line) => {
+      const trimmed = line.trim();
+      const quote = QUOTE_PREFIX_RE.exec(trimmed);
+      if (quote) return [quote[1]!.trim()];
+      const thickness = THICKNESS_FITADA_RE.exec(trimmed);
+      if (thickness) return [thickness[1] + 'mm', thickness[2]!];
+      return [line];
+    })
+    .join('\n');
+}

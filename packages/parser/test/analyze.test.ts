@@ -1547,3 +1547,41 @@ describe('analyzeText — observação de fita sem pontuação sobrando na frent
     expect(pieces[0]!.note).toBe('sem fita.');
   });
 });
+
+describe('analyzeText — "Vê orçamento branco trama / 15 mm fitada" e "Obs peças 18mm todas fitadas"', () => {
+  const text = [
+    'Boa tarde Taciana...',
+    'Vê orçamento branco trama ',
+    '15 mm fitada',
+    '04 peças 2500×450',
+    '02 peças 470×450',
+    '04 peças 50×1000',
+    ' ',
+    'Obs peças 18mm todas fitadas ',
+    '02 peças 550×2500',
+    '02 peça 1070×420',
+    '01 370×850',
+  ].join('\n');
+
+  it('o material é "branco trama", com a espessura de cada bloco', () => {
+    const { pieces, discarded, materialMentioned } = analyzeText(text, makeNextId());
+
+    expect(materialMentioned).toBe(true);
+    expect(discarded).toEqual([]);
+    expect(pieces.map((p) => [p.qtd, p.compr, p.larg, p.material])).toEqual([
+      [4, 2500, 450, 'branco trama 15mm'],
+      [2, 470, 450, 'branco trama 15mm'],
+      [4, 50, 1000, 'branco trama 15mm'],
+      [2, 550, 2500, 'branco trama 18mm'],
+      [2, 1070, 420, 'branco trama 18mm'],
+      [1, 370, 850, 'branco trama 18mm'],
+    ]);
+  });
+
+  it('"fitada" e "todas fitadas" são fita nos 4 lados, sem a pergunta de fita', () => {
+    const { pieces } = analyzeText(text, makeNextId());
+
+    expect(pieces.every((p) => p.fita.c1 && p.fita.c2 && p.fita.l1 && p.fita.l2)).toBe(true);
+    expect(pieces.some((p) => p.fitaUnknown)).toBe(false);
+  });
+});

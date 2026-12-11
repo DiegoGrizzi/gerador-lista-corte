@@ -1585,3 +1585,55 @@ describe('analyzeText — "Vê orçamento branco trama / 15 mm fitada" e "Obs pe
     expect(pieces.some((p) => p.fitaUnknown)).toBe(false);
   });
 });
+
+describe('analyzeText — seções "Fita os quatro lados" / "um lado maior e menor" / "Sem Fita" (lista real)', () => {
+  const text = [
+    'Mdf teka soho de 15mm ',
+    'Fita os quatro lados ',
+    '50×1400=65',
+    '1400×1370=3',
+    '',
+    'Fita um lado maior e menor ',
+    '',
+    '380x635=4',
+    '3801800=1',
+    '',
+    'Fita um lado maior ',
+    '360x2020=2',
+    '398×340x=2',
+    '',
+    'Sem Fita ',
+    '370×568=2',
+    '',
+    'Mdf branco de 25mm ',
+    'Fita os quatro lados ',
+    '900×650=4',
+  ].join('\n');
+
+  it('cada seção leva a fita da frase que vem antes dela, sem pergunta de fita', () => {
+    const { pieces } = analyzeText(text, makeNextId());
+
+    expect(pieces.some((p) => p.fitaUnknown)).toBe(false);
+    expect(pieces.map((p) => [p.qtd, p.compr, p.larg, p.material, p.fita])).toEqual([
+      [65, 50, 1400, 'Mdf teka soho 15mm', { c1: true, c2: true, l1: true, l2: true }],
+      [3, 1400, 1370, 'Mdf teka soho 15mm', { c1: true, c2: true, l1: true, l2: true }],
+      [4, 380, 635, 'Mdf teka soho 15mm', { c1: true, c2: false, l1: true, l2: false }],
+      [2, 360, 2020, 'Mdf teka soho 15mm', { c1: false, c2: false, l1: true, l2: false }],
+      [2, 398, 340, 'Mdf teka soho 15mm', { c1: true, c2: false, l1: false, l2: false }],
+      [2, 370, 568, 'Mdf teka soho 15mm', { c1: false, c2: false, l1: false, l2: false }],
+      [4, 900, 650, 'Mdf branco 25mm', { c1: true, c2: true, l1: true, l2: true }],
+    ]);
+  });
+
+  it('a medida sem "x" (3801800=1) vai para a conferência em vez de sumir', () => {
+    const { discarded } = analyzeText(text, makeNextId());
+
+    expect(discarded.map((d) => d.text)).toEqual(['3801800=1']);
+  });
+
+  it('o "x" sobrando em 398×340x=2 não perde a quantidade', () => {
+    const { pieces } = analyzeText('Mdf teka 15mm\nFita um lado maior\n398×340x=2', makeNextId());
+
+    expect(pieces[0]!.qtd).toBe(2);
+  });
+});

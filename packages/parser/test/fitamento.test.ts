@@ -314,3 +314,22 @@ describe('parseFitamentoPhrase — "fitada" sozinho', () => {
     expect(parseFitamentoPhrase('fitado um lado maior')).toBe('maior-um');
   });
 });
+
+describe('parseFitamentoPhrase — "quatro lados" por extenso e "lado maior e menor" sem número', () => {
+  it.each([
+    ['Fita os quatro lados', 'all'],
+    ['fita quatro lados', 'all'],
+    ['Fita os 4 lados', 'all'],
+    ['Fita um lado maior e menor', 'maior-um-menor-um'],
+    ['fitar um lado maior e menor', 'maior-um-menor-um'],
+    ['um lado menor e maior', 'maior-um-menor-um'],
+    ['dois lados maior e menor', 'maior-dois-menor-um'],
+  ])('%s -> %s', (text, expected) => {
+    expect(parseFitamentoPhrase(text)).toBe(expected);
+  });
+
+  it('"um lado maior" e "maior e maior" continuam como eram', () => {
+    expect(parseFitamentoPhrase('Fita um lado maior')).toBe('maior-um');
+    expect(parseFitamentoPhrase('um lado maior e maior')).toBe('maior-um');
+  });
+});

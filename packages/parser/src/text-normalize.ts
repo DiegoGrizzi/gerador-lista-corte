@@ -565,3 +565,11 @@ export function normalizeMaterialIntro(text: string): string {
     })
     .join('\n');
 }
+
+/**
+ * "398×340x=2": um "x" sobrando antes do "=" da quantidade (digitado a mais). Sem
+ * isso a quantidade se perdia e a peça saía com 1 unidade.
+ */
+export function normalizeStrayTimes(text: string): string {
+  return text.replace(/(\d+(?:[.,]\d+)?)\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*[x×]\s*=\s*(\d+)/g, '$1×$2=$3');
+}

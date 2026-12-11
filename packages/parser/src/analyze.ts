@@ -44,6 +44,7 @@ import {
   normalizeDiagramBlocks,
   normalizeMaterialIntro,
   normalizeMeterNotation,
+  normalizeSpacedGridTable,
   normalizeStrayTimes,
   normalizeThicknessUnitTypos,
 } from './text-normalize.js';
@@ -449,7 +450,7 @@ export function analyzeText(
   // Expande uma lista "1pc96*65. 1pc192*65. ..." (tudo numa única linha,
   // separada por ponto) em uma linha por peça, antes de mais nada — o resto
   // da função processa cada peça normalmente a partir daqui.
-  const { text: textWithoutTotal, total: statedTotal } = extractStatedTotal(normalizeCardSummary(normalizeDiagramBlocks(normalizeMaterialIntro(text))));
+  const { text: textWithoutTotal, total: statedTotal } = extractStatedTotal(normalizeCardSummary(normalizeDiagramBlocks(normalizeMaterialIntro(normalizeSpacedGridTable(text)))));
   const { text: textWithoutUnits, unitFactor: measureUnitFactor } = stripMeasureUnits(
     normalizeDotAfterQuantity(
       stripWhatsAppExportPrefixes(normalizeStrayTimes(normalizeMeterNotation(normalizeThicknessUnitTypos(textWithoutTotal)))),

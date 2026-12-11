@@ -5,6 +5,7 @@ import {
   normalizeDiagramBlocks,
   normalizeMaterialIntro,
   normalizeMeterNotation,
+  normalizeSpacedGridTable,
   normalizeStrayTimes,
   stripMeasureUnits,
   normalizeThicknessUnitTypos,
@@ -472,6 +473,51 @@ describe('normalizeStrayTimes — "x" sobrando antes do "="', () => {
   it('não mexe nas linhas normais', () => {
     for (const text of ['50×1400=65', '340x796=4', '2=47/47', '1 = 100x50']) {
       expect(normalizeStrayTimes(text)).toBe(text);
+    }
+  });
+});
+
+describe('normalizeSpacedGridTable', () => {
+  const TO_TSV = 'Comprimento\tLargura\tQuantidade';
+
+  it('vira tabela com tabulação a grade de print de tela, na ordem do cabeçalho e sem o número de ordem', () => {
+    const text = '# Compr. X Largura Quant. Nome\n1 1880 X 880 5\n2 944 X 1380 8\n3 995 XxX 1580 2';
+    expect(normalizeSpacedGridTable(text)).toBe(
+      [TO_TSV, '1880\t880\t5', '944\t1380\t8', '995\t1580\t2'].join('\n'),
+    );
+  });
+
+  it('segue a ordem das colunas do cabeçalho (quantidade primeiro) e aceita linhas sem número de ordem', () => {
+    expect(normalizeSpacedGridTable('Qtd Comprimento Largura\n2 1700 970\n4 900 100')).toBe(
+      ['Quantidade\tComprimento\tLargura', '2\t1700\t970', '4\t900\t100'].join('\n'),
+    );
+  });
+
+  it('tira o sinal que o OCR cola no número de ordem ("1º", "2º;")', () => {
+    expect(normalizeSpacedGridTable('Compr. Largura Quant.\n1º 1880 x 880 5\n2º; 944 X 1380 8')).toBe(
+      [TO_TSV, '1880\t880\t5', '944\t1380\t8'].join('\n'),
+    );
+  });
+
+  it('quantidade mal lida ("o" no lugar do 5) vira 0, para a linha ir à conferência com as medidas', () => {
+    const text = 'Compr. Largura Quant.\n1 1880 X 880 o\n2 944 X 1380 8\n3 995 X 1580 2';
+    expect(normalizeSpacedGridTable(text)).toBe([TO_TSV, '1880\t880\t0', '944\t1380\t8', '995\t1580\t2'].join('\n'));
+  });
+
+  it('medida mal lida não vira tabela: a linha segue como veio', () => {
+    const text = 'Compr. Largura Quant.\n1 1880 X 8s0 5\n2 944 X 1380 8';
+    expect(normalizeSpacedGridTable(text)).toBe([TO_TSV, '1 1880 X 8s0 5', '944\t1380\t8'].join('\n'));
+  });
+
+  it('não mexe em texto comum, em tabela que já tem tabulação nem em cabeçalho sem linhas de números', () => {
+    for (const text of [
+      '2 pç 800 x 400',
+      'Comprimento\tLargura\tQuantidade\n1700\t970\t2',
+      '| Compr. | Largura |\n| 1700 | 970 |',
+      'Compr. Largura Quant.\nMdf branco 15mm',
+      'Comprimento da gaveta 800',
+    ]) {
+      expect(normalizeSpacedGridTable(text)).toBe(text);
     }
   });
 });

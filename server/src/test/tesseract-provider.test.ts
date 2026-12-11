@@ -130,10 +130,16 @@ describe('TesseractOcrProvider', () => {
     expect(result.text).toBe('primeira tentativa, ainda curta mas maior que a segunda');
   });
 
-  it('não tenta de novo se a imagem já era grande o bastante e mesmo assim leu pouco (ampliar não ajudaria)', async () => {
+  it('não amplia de novo se a imagem já era grande o bastante e mesmo assim leu pouco (ampliar não ajudaria)', async () => {
+    const widthsSeen: number[] = [];
     execFileMock.mockImplementation((_file, args, callback) => {
+      const imagePath = args[0] as string;
       const outputBase = args[1] as string;
-      void fs.writeFile(`${outputBase}.txt`, 'curto').then(() => callback(null));
+      void sharp(imagePath)
+        .metadata()
+        .then((m) => widthsSeen.push(m.width!))
+        .then(() => fs.writeFile(`${outputBase}.txt`, 'curto'))
+        .then(() => callback(null));
     });
 
     const largeImage = await sharp({
@@ -145,7 +151,34 @@ describe('TesseractOcrProvider', () => {
     const provider = new TesseractOcrProvider({ tesseractPath: 'tesseract', lang: 'por' });
     await provider.recognize(largeImage);
 
-    expect(execFileMock).toHaveBeenCalledTimes(1);
+    // Só a leitura normal e a última reserva (sem a grade, na mesma largura): nunca uma ampliada.
+    expect(widthsSeen).toEqual([2000, 2000]);
+  });
+
+  it('último recurso: sem texto nenhum, lê a imagem em preto e branco para apagar a grade cinza da tabela', async () => {
+    // Caso real: print de tela de uma tabela com grade cinza grossa. As bordas encostam nas letras e o
+    // Tesseract devolve vazio, ampliado ou não; só com corte forte de cinza (e blocos de texto, psm 6) ele lê.
+    const calls: string[][] = [];
+    execFileMock.mockImplementation((_file, args, callback) => {
+      calls.push([...args]);
+      const outputBase = args[1] as string;
+      const text = args.includes('--psm') ? '# Compr. Largura Quant.\n1 1880 X 880 5 (lido sem a grade)' : '';
+      void fs.writeFile(`${outputBase}.txt`, text).then(() => callback(null));
+    });
+
+    const smallImage = await sharp({
+      create: { width: 600, height: 200, channels: 3, background: { r: 255, g: 255, b: 255 } },
+    })
+      .png()
+      .toBuffer();
+
+    const provider = new TesseractOcrProvider({ tesseractPath: 'tesseract', lang: 'por' });
+    const result = await provider.recognize(smallImage);
+
+    expect(result.text).toContain('lido sem a grade');
+    expect(calls).toHaveLength(3);
+    expect(calls[2]).toEqual(expect.arrayContaining(['--psm', '6']));
+    expect(calls[0]).not.toContain('--psm');
   });
 
   it('traduz erro ENOENT em mensagem amigável em português', async () => {

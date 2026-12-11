@@ -573,3 +573,96 @@ export function normalizeMaterialIntro(text: string): string {
 export function normalizeStrayTimes(text: string): string {
   return text.replace(/(\d+(?:[.,]\d+)?)\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*[x×]\s*=\s*(\d+)/g, '$1×$2=$3');
 }
+
+const GRID_QTY_ALIASES = new Set(['quantidade', 'qtd', 'qtde', 'quant', 'qt']);
+const GRID_COMPR_ALIASES = new Set(['comprimento', 'compr', 'comp']);
+const GRID_LARG_ALIASES = new Set(['largura', 'larg']);
+const GRID_HEADER_TITLES = { qty: 'Quantidade', compr: 'Comprimento', larg: 'Largura' } as const;
+const GRID_NUMBER_RE = /^\d+(?:[.,]\d+)?$/;
+/** Separador "X" entre comprimento e largura, como o OCR o lê: "X", "x", "xXx", "×". */
+const GRID_TIMES_RE = /^[xX×]+$/;
+
+/**
+ * Tabela de print de tela, em colunas separadas só por espaço (nenhuma tabulação nem "|"), que o OCR
+ * devolve assim:
+ *
+ *   # Compr. X Largura Quant. Nome
+ *   1 1880 X 880 5
+ *   2 944 X 1380 8
+ *
+ * O cabeçalho diz a ordem das colunas (o que o OCR não reconhece, como "#", "Nome" ou lixo, é ignorado)
+ * e cada linha de números a segue; o número de ordem da linha ("1", "2"), quando existe, é descartado.
+ * A tabela vira uma tabela com tabulação, que o leitor de tabelas já sabe ler. Só mexe no texto se a
+ * linha de cabeçalho trouxer Comprimento e Largura e logo abaixo vier ao menos uma linha de números.
+ */
+export function normalizeSpacedGridTable(text: string): string {
+  const lines = text.split(/\r?\n/);
+  const result: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    const columns = line.includes('\t') || line.includes('|') ? null : spacedGridColumns(line);
+    if (!columns) {
+      result.push(line);
+      continue;
+    }
+    // Uma linha que o OCR leu mal ("o" no lugar do 5) segue como está, para cair na conferência;
+    // a tabela só termina em duas linhas seguidas que não são de números.
+    const body: Array<{ text: string; ok: boolean }> = [];
+    let misses = 0;
+    for (let j = i + 1; j < lines.length && misses < 2; j++) {
+      if (lines[j]!.trim() === '') continue;
+      const cells = spacedGridRow(lines[j]!, columns);
+      body.push({ text: cells ? cells.join('\t') : lines[j]!, ok: cells != null });
+      misses = cells ? 0 : misses + 1;
+    }
+    // As linhas ruins depois da última boa já não fazem parte da tabela: voltam ao texto.
+    while (body.length > 0 && !body[body.length - 1]!.ok) body.pop();
+    if (body.length === 0) {
+      result.push(line);
+      continue;
+    }
+    result.push(columns.map((c) => GRID_HEADER_TITLES[c]).join('\t'), ...body.map((row) => row.text));
+    // body não conta as linhas em branco puladas: acha de novo onde a tabela acabou.
+    let consumed = 0;
+    let j = i + 1;
+    for (; j < lines.length && consumed < body.length; j++) if (lines[j]!.trim() !== '') consumed++;
+    i = j - 1;
+  }
+  return result.join('\n');
+}
+
+/** Ordem das colunas Comprimento, Largura e Quantidade num cabeçalho separado por espaço; null se não for um. */
+function spacedGridColumns(line: string): Array<'qty' | 'compr' | 'larg'> | null {
+  const columns: Array<'qty' | 'compr' | 'larg'> = [];
+  for (const token of line.trim().split(/\s+/)) {
+    const name = token.toLowerCase().replace(/[^a-zçãõáéíóúê]/g, '');
+    if (GRID_QTY_ALIASES.has(name) && !columns.includes('qty')) columns.push('qty');
+    else if (GRID_COMPR_ALIASES.has(name) && !columns.includes('compr')) columns.push('compr');
+    else if (GRID_LARG_ALIASES.has(name) && !columns.includes('larg')) columns.push('larg');
+  }
+  return columns.includes('compr') && columns.includes('larg') ? columns : null;
+}
+
+/**
+ * Os números de uma linha da tabela (sem o "X" e sem o número de ordem), ou null se a linha não for dela.
+ * Só a quantidade pode ter sido mal lida ("o" no lugar do 5): ela vira 0, e a linha vai para a
+ * conferência com as medidas, esperando o vendedor dizer a quantidade. Medida mal lida não tem conserto.
+ */
+function spacedGridRow(line: string, columns: Array<'qty' | 'compr' | 'larg'>): string[] | null {
+  const tokens: Array<string | null> = [];
+  for (const raw of line.trim().split(/\s+/)) {
+    if (GRID_TIMES_RE.test(raw)) continue;
+    // "1º", "2º;" : o OCR cola um sinal depois do número de ordem.
+    const token = raw.replace(/[^\d]+$/, '');
+    tokens.push(GRID_NUMBER_RE.test(token) ? token : null);
+  }
+  if (tokens.length === columns.length + 1) tokens.shift();
+  if (tokens.length !== columns.length) return null;
+  const cells: string[] = [];
+  for (const [i, column] of columns.entries()) {
+    const token = tokens[i]!;
+    if (token == null && column !== 'qty') return null;
+    cells.push(token ?? '0');
+  }
+  return cells;
+}

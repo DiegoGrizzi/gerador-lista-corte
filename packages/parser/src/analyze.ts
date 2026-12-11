@@ -44,6 +44,7 @@ import {
   normalizeDiagramBlocks,
   normalizeMaterialIntro,
   normalizeMeterNotation,
+  normalizeStrayTimes,
   normalizeThicknessUnitTypos,
 } from './text-normalize.js';
 import { parseFitamentoPhrase } from './fitamento.js';
@@ -451,7 +452,7 @@ export function analyzeText(
   const { text: textWithoutTotal, total: statedTotal } = extractStatedTotal(normalizeCardSummary(normalizeDiagramBlocks(normalizeMaterialIntro(text))));
   const { text: textWithoutUnits, unitFactor: measureUnitFactor } = stripMeasureUnits(
     normalizeDotAfterQuantity(
-      stripWhatsAppExportPrefixes(normalizeMeterNotation(normalizeThicknessUnitTypos(textWithoutTotal))),
+      stripWhatsAppExportPrefixes(normalizeStrayTimes(normalizeMeterNotation(normalizeThicknessUnitTypos(textWithoutTotal)))),
     ),
   );
   const {
@@ -476,6 +477,13 @@ export function analyzeText(
     // extenso nunca fica no começo da linha (onde QUANTITY_RE espera um
     // dígito) e a peça inteira não é reconhecida.
     line = normalizeLeadingNumberWord(stripGreetingPrefix(line)).replace(CUT_VERB_PREFIX_RE, '');
+
+    // "3801800=1": as duas medidas coladas, sem o "x" (380 x 1800?). Não dá para adivinhar onde
+    // separar: vai para a conferência em vez de sumir da lista em silêncio.
+    if (/^\d{6,}\s*=\s*\d+$/.test(line)) {
+      pushDiscarded(line);
+      return;
+    }
 
     // Tabela em formato Markdown (delimitada por "|", ver
     // markdown-table.ts) ou colada de planilha (delimitada por tabulação,

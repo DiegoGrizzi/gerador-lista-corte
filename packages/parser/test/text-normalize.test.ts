@@ -5,6 +5,7 @@ import {
   normalizeDiagramBlocks,
   normalizeMaterialIntro,
   normalizeMeterNotation,
+  normalizeStrayTimes,
   stripMeasureUnits,
   normalizeThicknessUnitTypos,
   stripWhatsAppFormatting,
@@ -459,5 +460,18 @@ describe('normalizeMaterialIntro — material escrito à mão em duas linhas', (
     const text = ['Boa tarde Taciana...', '04 peças 2500×450', 'MDF branco 15 mm', '15 mm', 'Vê orçamento 15 mm fitada'].join('\n');
 
     expect(normalizeMaterialIntro(text)).toBe(text);
+  });
+});
+
+describe('normalizeStrayTimes — "x" sobrando antes do "="', () => {
+  it('"398×340x=2" vira "398×340=2"', () => {
+    expect(normalizeStrayTimes('398×340x=2')).toBe('398×340=2');
+    expect(normalizeStrayTimes('398 x 340 x = 2')).toBe('398×340=2');
+  });
+
+  it('não mexe nas linhas normais', () => {
+    for (const text of ['50×1400=65', '340x796=4', '2=47/47', '1 = 100x50']) {
+      expect(normalizeStrayTimes(text)).toBe(text);
+    }
   });
 });

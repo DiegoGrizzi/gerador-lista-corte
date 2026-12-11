@@ -191,6 +191,28 @@ describe('analyzeText — tabela em formato Markdown (real user list)', () => {
   });
 });
 
+describe('analyzeText — lista de peças do orçamento do CorteCloud (PDF lido pela imagem)', () => {
+  const BUDGET_TABLE = [
+    'Função\tQuantidade\tComprimento\tLargura\tMaterial\tFita C1\tFita C2\tFita L1\tFita L2',
+    'Frente gaveta\t4\t97.5\t792.0\tMdf 15 Mm Cumaru 2f Arauco\t\t\t✓\t✓',
+    'Fundo\t2\t1485.0\t785.0\tMdf 3 Mm Branco Texturizado 1f Multimarcas\t\t\t\t',
+    'Porta direita\t2\t1494.0\t395.5\tMdf 15 Mm Cumaru 2f Arauco\t✓\t✓\t✓\t✓',
+  ].join('\n');
+
+  it('lê quantidade, medidas com uma casa decimal, material e a fita de cada lado', () => {
+    const result = analyzeText(BUDGET_TABLE, makeNextId());
+
+    expect(result.discarded).toHaveLength(0);
+    expect(result.pieces).toHaveLength(3);
+    expect(result.pieces.map((p) => ({ funcao: p.funcao, qtd: p.qtd, compr: p.compr, larg: p.larg, fita: p.fita }))).toEqual([
+      { funcao: 'Frente gaveta', qtd: 4, compr: 97.5, larg: 792, fita: { c1: false, c2: false, l1: true, l2: true } },
+      { funcao: 'Fundo', qtd: 2, compr: 1485, larg: 785, fita: { c1: false, c2: false, l1: false, l2: false } },
+      { funcao: 'Porta direita', qtd: 2, compr: 1494, larg: 395.5, fita: { c1: true, c2: true, l1: true, l2: true } },
+    ]);
+    expect(result.pieces.map((p) => p.thicknessMm)).toEqual([15, 3, 15]);
+  });
+});
+
 describe('analyzeText — tabela colada de planilha (TSV, delimitada por tabulação, real user list)', () => {
   it('lê Quantidade/Comprimento/Largura/Função/Fita/Material pelo cabeçalho, sem linha separadora', () => {
     const result = analyzeText(TSV_TABLE_LIST, makeNextId());

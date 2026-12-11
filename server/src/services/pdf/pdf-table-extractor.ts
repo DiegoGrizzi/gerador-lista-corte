@@ -45,9 +45,10 @@ import {
   reconstructNativeTableRows,
   type NativeTableRow,
 } from './native-table-reconstruct.js';
+import { budgetRowsToText, readCorteCloudBudgetPage, type BudgetRow } from './cortecloud-budget.js';
 import { looksLikePieceList, plainTextLines } from './plain-text-page.js';
 import { renderPdfPages, type RenderedPage } from './pdf-renderer.js';
-import { detectRotation, recognizeNumberLine, recognizeWords } from './table-ocr.js';
+import { detectRotation, recognizeDigitWords, recognizeNumberLine, recognizeWords } from './table-ocr.js';
 import { reconstructTableText, type OcrWord } from './table-reconstruct.js';
 
 export interface PdfTableExtractorDeps {
@@ -70,6 +71,8 @@ export interface PdfTableExtractorDeps {
   extractPlanPageGeometry?: (pdfBuffer: Buffer) => Promise<Array<PlanPageGeometry | null>>;
   /** Lê uma linha curta de números (a medida da legenda). Opcional, junto de extractPlanPageGeometry. */
   recognizeNumberLine?: (tesseractPath: string, lang: string, imagePath: string) => Promise<string>;
+  /** Lê só números de uma imagem recortada (lista de peças do orçamento do CorteCloud). Opcional: dublês de teste podem omitir. */
+  recognizeDigitWords?: (tesseractPath: string, imagePath: string) => Promise<OcrWord[]>;
   tesseractPath: string;
   lang: string;
 }
@@ -105,6 +108,7 @@ export function createDefaultPdfTableExtractorDeps(
     rotateImage: defaultRotateImage,
     extractPlanPageGeometry,
     recognizeNumberLine,
+    recognizeDigitWords,
     tesseractPath,
     lang,
   };
@@ -217,6 +221,9 @@ export async function extractPdfTableText(
   const cutPlanRows: string[] = [];
   // Páginas de plano de corte desenhado (sem texto, ver plan-drawing.ts): também uma tabela só.
   const planRows: string[] = [];
+  // Páginas da lista de peças do orçamento do CorteCloud (texto do PDF ilegível, lê-se pela imagem).
+  const budgetRows: BudgetRow[] = [];
+  let budgetStated: number | null = null;
   let planStated: number | null = 0;
   let planGeometry: Array<PlanPageGeometry | null> | null | undefined;
 
@@ -274,6 +281,17 @@ export async function extractPdfTableText(
       }
       for (const psm of PSM_ATTEMPTS) {
         const words = await deps.recognizeWords(deps.tesseractPath, deps.lang, correctedPath, psm);
+        if (deps.recognizeDigitWords) {
+          const budget = await readCorteCloudBudgetPage(page.imageBuffer, words, {
+            recognizeDigitWords: (path) => deps.recognizeDigitWords!(deps.tesseractPath, path),
+            recognizeWords: (path, mode) => deps.recognizeWords(deps.tesseractPath, deps.lang, path, mode),
+          });
+          if (budget) {
+            budgetRows.push(...budget.rows);
+            budgetStated = budget.statedTotal ?? budgetStated;
+            break;
+          }
+        }
         const tableText = deps.reconstructTableText(words);
         if (tableText) {
           // A tabela do Modelar sai do OCR com linhas quebradas e o desenho da
@@ -289,6 +307,10 @@ export async function extractPdfTableText(
   }
 
   if (cutPlanRows.length > 0) tableBlocks.push(cutPlanRowsToText(cutPlanRows));
+  if (budgetRows.length > 0) {
+    tableBlocks.push(budgetRowsToText(budgetRows));
+    if (budgetStated != null) statedTotal = budgetStated;
+  }
   if (planRows.length > 0) {
     tableBlocks.push([PLAN_TABLE_HEADER, ...mergePlanRows(planRows)].join('\n'));
     // O total só confere quando TODAS as páginas do plano trouxeram o "Peças: N" do cabeçalho.

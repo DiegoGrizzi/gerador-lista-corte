@@ -41,15 +41,34 @@ async function upscaleImage(imageBuffer: Buffer): Promise<Buffer> {
   }
 }
 
+/** Cinza abaixo do qual o pixel conta como texto; a grade e o fundo dos cabeçalhos ficam acima e viram branco. */
+const GRID_REMOVAL_THRESHOLD = 100;
+
+/** Imagem em preto e branco sem a grade cinza; null se não der para processar. */
+async function removeGrayGrid(imageBuffer: Buffer): Promise<Buffer | null> {
+  try {
+    return await sharp(imageBuffer).greyscale().threshold(GRID_REMOVAL_THRESHOLD).png().toBuffer();
+  } catch {
+    return null;
+  }
+}
+
 export interface TesseractProviderOptions {
   tesseractPath: string;
   lang: string;
 }
 
 /** Executa o binário do tesseract e devolve o caminho do arquivo de texto gerado. */
-function runTesseractCli(tesseractPath: string, imagePath: string, outputBase: string, lang: string): Promise<void> {
+function runTesseractCli(
+  tesseractPath: string,
+  imagePath: string,
+  outputBase: string,
+  lang: string,
+  psm?: number,
+): Promise<void> {
+  const args = [imagePath, outputBase, '-l', lang, ...(psm ? ['--psm', String(psm)] : [])];
   return new Promise((resolve, reject) => {
-    execFile(tesseractPath, [imagePath, outputBase, '-l', lang], (error) => {
+    execFile(tesseractPath, args, (error) => {
       if (error) {
         const errno = (error as NodeJS.ErrnoException).code;
         if (errno === 'ENOENT') {
@@ -81,13 +100,13 @@ export class TesseractOcrProvider implements OcrProvider {
   }
 
   /** Roda o Tesseract uma vez, no buffer de imagem exatamente como recebido (sem ampliar). */
-  private async recognizeOnce(imageBuffer: Buffer): Promise<OcrResult> {
+  private async recognizeOnce(imageBuffer: Buffer, psm?: number): Promise<OcrResult> {
     const imagePath = await writeTempImage(imageBuffer, '.png');
     const outputBase = imagePath.replace(/\.[^.]+$/, '');
     const outputTxtPath = `${outputBase}.txt`;
 
     try {
-      await runTesseractCli(this.tesseractPath, imagePath, outputBase, this.lang);
+      await runTesseractCli(this.tesseractPath, imagePath, outputBase, this.lang, psm);
 
       let text: string;
       try {
@@ -145,9 +164,21 @@ export class TesseractOcrProvider implements OcrProvider {
     if (firstAttempt.text.trim().length >= MIN_USEFUL_TEXT_CHARS) return firstAttempt;
 
     const upscaled = await upscaleImage(rawImageBuffer);
-    if (upscaled === rawImageBuffer) return firstAttempt;
+    let best = firstAttempt;
+    if (upscaled !== rawImageBuffer) {
+      const secondAttempt = await this.recognizeOnce(upscaled);
+      if (secondAttempt.text.trim().length > best.text.trim().length) best = secondAttempt;
+      if (best.text.trim().length >= MIN_USEFUL_TEXT_CHARS) return best;
+    }
 
-    const secondAttempt = await this.recognizeOnce(upscaled);
-    return secondAttempt.text.trim().length > firstAttempt.text.trim().length ? secondAttempt : firstAttempt;
+    // Última reserva: print de tela de uma tabela com grade cinza grossa (caso real: colunas
+    // # / Compr. / X / Largura / Quant.). As bordas encostam nas letras e o Tesseract devolve
+    // vazio. Preto e branco com corte forte apaga o cinza da grade e deixa só o texto escuro.
+    const withoutGrid = await removeGrayGrid(rawImageBuffer);
+    if (withoutGrid) {
+      const thirdAttempt = await this.recognizeOnce(withoutGrid, 6);
+      if (thirdAttempt.text.trim().length > best.text.trim().length) best = thirdAttempt;
+    }
+    return best;
   }
 }

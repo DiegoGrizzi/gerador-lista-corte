@@ -213,6 +213,31 @@ describe('analyzeText — lista de peças do orçamento do CorteCloud (PDF lido 
   });
 });
 
+describe('analyzeText — print de tela de tabela com colunas # / Compr. / X / Largura / Quant. (real user image)', () => {
+  it('lê o texto do OCR do print: o cabeçalho dá a ordem e o X entre as medidas é ignorado', () => {
+    const ocr = 'É Compr. Largura Quant. t? Nome\n1 1880 XxX 880 5\n2 944 X 1380 8\n3 995 XxX 1580 2\n';
+    const result = analyzeText(ocr, makeNextId());
+
+    expect(result.discarded).toHaveLength(0);
+    expect(result.pieces.map((p) => ({ qtd: p.qtd, compr: p.compr, larg: p.larg }))).toEqual([
+      { qtd: 5, compr: 1880, larg: 880 },
+      { qtd: 8, compr: 944, larg: 1380 },
+      { qtd: 2, compr: 995, larg: 1580 },
+    ]);
+  });
+
+  it('quantidade lida errado vai para a conferência com as medidas e as outras linhas seguem', () => {
+    const ocr = 'Compr. Largura Quant.\n1 1880 X 880 o\n2 944 X 1380 8\n3 995 X 1580 2';
+    const result = analyzeText(ocr, makeNextId());
+
+    expect(result.pieces.map((p) => ({ qtd: p.qtd, compr: p.compr, larg: p.larg }))).toEqual([
+      { qtd: 8, compr: 944, larg: 1380 },
+      { qtd: 2, compr: 995, larg: 1580 },
+    ]);
+    expect(result.discarded).toHaveLength(1);
+  });
+});
+
 describe('analyzeText — tabela colada de planilha (TSV, delimitada por tabulação, real user list)', () => {
   it('lê Quantidade/Comprimento/Largura/Função/Fita/Material pelo cabeçalho, sem linha separadora', () => {
     const result = analyzeText(TSV_TABLE_LIST, makeNextId());

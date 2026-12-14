@@ -46,6 +46,7 @@ import {
   type NativeTableRow,
 } from './native-table-reconstruct.js';
 import { budgetRowsToText, readCorteCloudBudgetPage, type BudgetRow } from './cortecloud-budget.js';
+import { readPlaniSheetPage } from './plani-sheets.js';
 import { looksLikePieceList, plainTextLines } from './plain-text-page.js';
 import { renderPdfPages, type RenderedPage } from './pdf-renderer.js';
 import { detectRotation, recognizeDigitWords, recognizeNumberLine, recognizeWords } from './table-ocr.js';
@@ -237,6 +238,13 @@ export async function extractPdfTableText(
       if (cutPlan) {
         cutPlanRows.push(...cutPlan.rows);
         statedTotal = cutPlan.statedTotal ?? statedTotal;
+        continue;
+      }
+      // Plano de corte do Plani (uma chapa por página, legenda "A 2010 x 795" e etiquetas "1.A").
+      const planiSheet = readPlaniSheetPage(nativeWords, nativePages[i]?.pageWidth ?? 0);
+      if (planiSheet) {
+        planRows.push(...planiSheet.rows);
+        planStated = planStated != null && planiSheet.statedPieces != null ? planStated + planiSheet.statedPieces : null;
         continue;
       }
       const nativeRows = deps.reconstructNativeTableRows(nativeWords);

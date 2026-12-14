@@ -47,6 +47,7 @@ import {
 } from './native-table-reconstruct.js';
 import { budgetRowsToText, readCorteCloudBudgetPage, type BudgetRow } from './cortecloud-budget.js';
 import { readDinaboxPage } from './dinabox-sheets.js';
+import { PLANI_LIST_HEADER, readPlaniListPage } from './plani-list.js';
 import { readPlaniSheetPage } from './plani-sheets.js';
 import { looksLikePieceList, plainTextLines } from './plain-text-page.js';
 import { renderPdfPages, type RenderedPage } from './pdf-renderer.js';
@@ -226,6 +227,7 @@ export async function extractPdfTableText(
   // Páginas da lista de peças do orçamento do CorteCloud (texto do PDF ilegível, lê-se pela imagem).
   const budgetRows: BudgetRow[] = [];
   let budgetStated: number | null = null;
+  const planiListRows: string[] = [];
   let planStated: number | null = 0;
   let planGeometry: Array<PlanPageGeometry | null> | null | undefined;
 
@@ -239,6 +241,12 @@ export async function extractPdfTableText(
       if (cutPlan) {
         cutPlanRows.push(...cutPlan.rows);
         statedTotal = cutPlan.statedTotal ?? statedTotal;
+        continue;
+      }
+      // Lista de Corte Simplificada do Plani: texto pelas colunas, fita pelo desenho da coluna Borda.
+      const planiList = await readPlaniListPage(nativeWords, nativePages[i]?.pageWidth ?? 0, page.imageBuffer);
+      if (planiList) {
+        planiListRows.push(...planiList.rows);
         continue;
       }
       // Plano de corte do DinaBox (uma chapa por página, tabela "C Q E Nome A L F").
@@ -323,6 +331,7 @@ export async function extractPdfTableText(
   }
 
   if (cutPlanRows.length > 0) tableBlocks.push(cutPlanRowsToText(cutPlanRows));
+  if (planiListRows.length > 0) tableBlocks.push([PLANI_LIST_HEADER, ...planiListRows].join('\n'));
   if (budgetRows.length > 0) {
     tableBlocks.push(budgetRowsToText(budgetRows));
     if (budgetStated != null) statedTotal = budgetStated;

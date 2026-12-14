@@ -61,6 +61,22 @@ describe('convertPieceToMm — precisão de 0,1mm', () => {
   });
 });
 
+describe('convertPieceToMm — a medida não é arredondada', () => {
+  it('mantém dois decimais: 747.25 e 114.95 saem exatamente como entraram', () => {
+    const piece = makePiece({ compr: 747.25, larg: 114.95 });
+    convertPieceToMm(piece, 1);
+    expect(piece.compr).toBe(747.25);
+    expect(piece.larg).toBe(114.95);
+  });
+
+  it('em cm, dois decimais de cm são décimos e centésimos de mm sem ruído de ponto flutuante', () => {
+    const piece = makePiece({ compr: 74.725, larg: 11.495 });
+    convertPieceToMm(piece, 10);
+    expect(piece.compr).toBe(747.25);
+    expect(piece.larg).toBe(114.95);
+  });
+});
+
 describe('convertPieceToMm — medida com ponto decimal em mm é tratada como cm', () => {
   it('em mm (fator 1), só a medida marcada com ponto vira cm: 2450 x 44.3 → 2450 x 443', () => {
     const piece = makePiece({ compr: 2450, larg: 44.3, cmDecimals: { compr: false, larg: true } });

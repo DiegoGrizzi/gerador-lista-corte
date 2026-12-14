@@ -129,8 +129,9 @@ export function finalizePiece(piece: RawPiece): Piece {
  */
 export const MIN_PLAUSIBLE_PIECE_MM = 30;
 
-function roundToTenthOfMm(value: number): number {
-  return Math.round(value * 10) / 10;
+function roundMm(value: number): number {
+  // Só tira o ruído da conta em ponto flutuante: 747.25 continua 747.25 (nada de arredondar a medida da peça).
+  return Math.round(value * 1000) / 1000;
 }
 
 /**
@@ -159,8 +160,8 @@ export function convertPieceToMm(piece: Piece, factor: number): void {
   const largFactor = metersLarg ? 1000 : factor === 1 && piece.cmDecimals?.larg ? 10 : factor;
   const decimalAsCm: string[] = [];
   const asMeters: string[] = [];
-  if (comprFactor !== factor) (metersCompr ? asMeters : decimalAsCm).push(piece.compr + ' → ' + roundToTenthOfMm(piece.compr * comprFactor));
-  if (largFactor !== factor) (metersLarg ? asMeters : decimalAsCm).push(piece.larg + ' → ' + roundToTenthOfMm(piece.larg * largFactor));
+  if (comprFactor !== factor) (metersCompr ? asMeters : decimalAsCm).push(piece.compr + ' → ' + roundMm(piece.compr * comprFactor));
+  if (largFactor !== factor) (metersLarg ? asMeters : decimalAsCm).push(piece.larg + ' → ' + roundMm(piece.larg * largFactor));
   if (decimalAsCm.length > 0) {
     addAssumption(piece, 'ponto decimal tratado como cm (' + decimalAsCm.join(' e ') + ' mm)');
   }
@@ -168,8 +169,8 @@ export function convertPieceToMm(piece: Piece, factor: number): void {
     addAssumption(piece, 'medida em metros no meio de uma lista em cm (' + asMeters.join(' e ') + ' mm)');
   }
   delete piece.cmDecimals;
-  piece.compr = roundToTenthOfMm(piece.compr * comprFactor);
-  piece.larg = roundToTenthOfMm(piece.larg * largFactor);
+  piece.compr = roundMm(piece.compr * comprFactor);
+  piece.larg = roundMm(piece.larg * largFactor);
   // A fita "maior/menor" foi calculada com as medidas ainda na unidade original: com uma delas
   // em metros e a outra em cm, qual lado é o maior muda. Recalcula com as medidas em mm.
   if ((metersCompr || metersLarg) && !piece.customFita && piece.fitaType && allowsEdgeBanding(piece.thicknessMm)) {

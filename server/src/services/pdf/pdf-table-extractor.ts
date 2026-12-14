@@ -46,9 +46,11 @@ import {
   type NativeTableRow,
 } from './native-table-reconstruct.js';
 import { budgetRowsToText, readCorteCloudBudgetPage, type BudgetRow } from './cortecloud-budget.js';
+import { dinaboxRowsWithFita } from './dinabox-fita.js';
 import { readDinaboxPage } from './dinabox-sheets.js';
 import { PLANI_LIST_HEADER, readPlaniListPage } from './plani-list.js';
-import { readPlaniSheetPage } from './plani-sheets.js';
+import { extractPlaniPageEdges, type PlaniPageEdges } from './plani-edges.js';
+import { PLANI_SHEET_FITA_HEADER, readPlaniSheetPage } from './plani-sheets.js';
 import { looksLikePieceList, plainTextLines } from './plain-text-page.js';
 import { renderPdfPages, type RenderedPage } from './pdf-renderer.js';
 import { detectRotation, recognizeDigitWords, recognizeNumberLine, recognizeWords } from './table-ocr.js';
@@ -72,6 +74,8 @@ export interface PdfTableExtractorDeps {
   rotateImage: (imagePath: string, degrees: number) => Promise<string>;
   /** Retângulos e contornos de cada página, para o plano de corte desenhado (ver plan-drawing.ts). Opcional: dublês de teste podem omitir. */
   extractPlanPageGeometry?: (pdfBuffer: Buffer) => Promise<Array<PlanPageGeometry | null>>;
+  /** Peças e tracejado (fita) do plano de corte do Plani. Opcional: sem ele, usa o leitor do PDF. */
+  extractPlaniPageEdges?: (pdfBuffer: Buffer) => Promise<Array<PlaniPageEdges | null>>;
   /** Lê uma linha curta de números (a medida da legenda). Opcional, junto de extractPlanPageGeometry. */
   recognizeNumberLine?: (tesseractPath: string, lang: string, imagePath: string) => Promise<string>;
   /** Lê só números de uma imagem recortada (lista de peças do orçamento do CorteCloud). Opcional: dublês de teste podem omitir. */
@@ -205,6 +209,18 @@ function mergePlanRows(rows: string[]): string[] {
   return order.map((key) => merged.get(key)!.join('\t'));
 }
 
+/** Lê o código ("7" de "7.1") da etiqueta de uma peça do DinaBox, pelo OCR de dígitos. */
+async function readDinaboxLabel(png: Buffer, deps: PdfTableExtractorDeps): Promise<number | null> {
+  const imagePath = await writeTempImage(png, '.png');
+  try {
+    const words = await deps.recognizeDigitWords!(deps.tesseractPath, imagePath);
+    const match = /(\d+)\.(\d+)/.exec(words.map((w) => w.text).join(' '));
+    return match ? Number(match[1]) : null;
+  } finally {
+    await cleanupTempFile(imagePath);
+  }
+}
+
 export interface ExtractPdfOptions {
   /** Nome do arquivo enviado: no SCM CutPlan a cor do material só aparece nele. */
   fileName?: string;
@@ -230,6 +246,9 @@ export async function extractPdfTableText(
   const planiListRows: string[] = [];
   let planStated: number | null = 0;
   let planGeometry: Array<PlanPageGeometry | null> | null | undefined;
+  // Plano do Plani: peças e tracejado (fita) de cada página, lidos do PDF uma vez só.
+  let planiEdges: Array<PlaniPageEdges | null> | null | undefined;
+  const planiFitaRows: string[] = [];
 
   for (let i = 0; i < renderedPages.length; i++) {
     const page = renderedPages[i]!;
@@ -252,14 +271,25 @@ export async function extractPdfTableText(
       // Plano de corte do DinaBox (uma chapa por página, tabela "C Q E Nome A L F").
       const dinaboxSheet = readDinaboxPage(nativeWords);
       if (dinaboxSheet) {
-        planRows.push(...dinaboxSheet.rows);
+        // O desenho da chapa marca a fita com uma linha azul em cada lado (ver dinabox-fita.ts).
+        const fitaRows = await dinaboxRowsWithFita(
+          dinaboxSheet.table,
+          dinaboxSheet.material,
+          page.imageBuffer,
+          deps.recognizeDigitWords ? (png) => readDinaboxLabel(png, deps) : undefined,
+        ).catch(() => null);
+        if (fitaRows) planiFitaRows.push(...fitaRows);
+        else planRows.push(...dinaboxSheet.rows);
         planStated = planStated != null && dinaboxSheet.statedPieces != null ? planStated + dinaboxSheet.statedPieces : null;
         continue;
       }
       // Plano de corte do Plani (uma chapa por página, legenda "A 2010 x 795" e etiquetas "1.A").
-      const planiSheet = readPlaniSheetPage(nativeWords, nativePages[i]?.pageWidth ?? 0);
+      if (planiEdges === undefined && /Aproveitamento:/.test(nativeWords.map((w) => w.text).join(' '))) {
+        planiEdges = await (deps.extractPlaniPageEdges ?? extractPlaniPageEdges)(pdfBuffer).catch(() => null);
+      }
+      const planiSheet = readPlaniSheetPage(nativeWords, nativePages[i]?.pageWidth ?? 0, planiEdges?.[i]);
       if (planiSheet) {
-        planRows.push(...planiSheet.rows);
+        (planiSheet.withFita ? planiFitaRows : planRows).push(...planiSheet.rows);
         planStated = planStated != null && planiSheet.statedPieces != null ? planStated + planiSheet.statedPieces : null;
         continue;
       }
@@ -336,8 +366,9 @@ export async function extractPdfTableText(
     tableBlocks.push(budgetRowsToText(budgetRows));
     if (budgetStated != null) statedTotal = budgetStated;
   }
-  if (planRows.length > 0) {
-    tableBlocks.push([PLAN_TABLE_HEADER, ...mergePlanRows(planRows)].join('\n'));
+  if (planiFitaRows.length > 0) tableBlocks.push([PLANI_SHEET_FITA_HEADER, ...mergePlanRows(planiFitaRows)].join('\n'));
+  if (planRows.length > 0 || planiFitaRows.length > 0) {
+    if (planRows.length > 0) tableBlocks.push([PLAN_TABLE_HEADER, ...mergePlanRows(planRows)].join('\n'));
     // O total só confere quando TODAS as páginas do plano trouxeram o "Peças: N" do cabeçalho.
     if (planStated != null) statedTotal = (statedTotal ?? 0) + planStated;
   }

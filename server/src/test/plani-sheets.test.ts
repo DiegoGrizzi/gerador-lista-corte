@@ -47,6 +47,7 @@ describe('readPlaniSheetPage', () => {
     });
     const result = readPlaniSheetPage(words, 842);
     expect(result).toEqual({
+      withFita: false,
       rows: ['1\t2010\t795\t\tMDF Branco 15mm', '4\t747.25\t248\t\tMDF Branco 15mm'],
       statedPieces: 5,
       countedPieces: 5,
@@ -76,5 +77,66 @@ describe('planiMaterial', () => {
     ['Madeira qualquer', 'Madeira qualquer'],
   ])('%s -> %s', (description, expected) => {
     expect(planiMaterial(description)).toBe(expected);
+  });
+});
+
+describe('readPlaniSheetPage com o tracejado das peças', () => {
+  const w = (text: string, left: number, top: number): OcrWord => ({ text, left, top, width: text.length * 4, height: 8 });
+  const words: OcrWord[] = [
+    w('Aproveitamento:', 400, 20),
+    w('Chapa', 20, 20),
+    w('1', 50, 20),
+    w('Descrição:', 20, 30),
+    w('Cores.Branco', 60, 30),
+    w('-', 100, 30),
+    w('MDF', 110, 30),
+    w('-', 130, 30),
+    w('15.1', 140, 30),
+    w('Material:', 200, 30),
+    w('Peças:', 300, 30),
+    w('3', 330, 30),
+    w('A', 20, 100),
+    w('754.8', 40, 100),
+    w('x', 62, 100),
+    w('400', 70, 100),
+    w('1.A', 200, 120),
+    w('2.A', 400, 120),
+    w('3.A', 600, 120),
+  ];
+  const piece = (left: number, edges: Partial<Record<'top' | 'bottom' | 'left' | 'right', boolean>>, rotated: boolean) => ({
+    fill: '#e6b8b7',
+    left,
+    top: 110,
+    // 754.8 x 400: deitada tem o lado de 754.8 na horizontal.
+    width: rotated ? 97 : 182,
+    height: rotated ? 182 : 97,
+    edges: { top: false, bottom: false, left: false, right: false, ...edges },
+  });
+  const edges = {
+    swatches: [{ fill: '#e6b8b7', top: 98, height: 10 }],
+    pieces: [
+      piece(150, { top: true, bottom: true, left: true }, false),
+      piece(350, { top: true, bottom: true, left: true }, false),
+      // Girada (em pé): os lados compridos são o esquerdo e o direito.
+      piece(550, { left: true, right: true, top: true }, true),
+    ],
+  };
+
+  it('lê a fita de cada peça, com a peça girada contando os lados pelo comprimento', () => {
+    const result = readPlaniSheetPage(words, 842, edges);
+    expect(result?.withFita).toBe(true);
+    expect(result?.rows).toEqual(['3\t754.8\t400\t\tMDF Branco 15mm\t✓\t✓\t✓\t']);
+  });
+
+  it('peças da mesma letra com fita diferente viram linhas separadas', () => {
+    const mixed = { ...edges, pieces: [edges.pieces[0]!, edges.pieces[1]!, piece(550, {}, false)] };
+    const result = readPlaniSheetPage(words, 842, mixed);
+    expect(result?.rows.sort()).toEqual(['1\t754.8\t400\t\tMDF Branco 15mm\t\t\t\t', '2\t754.8\t400\t\tMDF Branco 15mm\t✓\t✓\t✓\t']);
+  });
+
+  it('se o desenho não tem as peças da etiqueta, fica sem fita (leitura de antes)', () => {
+    const result = readPlaniSheetPage(words, 842, { ...edges, pieces: edges.pieces.slice(0, 2) });
+    expect(result?.withFita).toBe(false);
+    expect(result?.rows).toEqual(['3\t754.8\t400\t\tMDF Branco 15mm']);
   });
 });

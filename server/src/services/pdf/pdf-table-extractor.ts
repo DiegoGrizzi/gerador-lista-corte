@@ -46,6 +46,7 @@ import {
   type NativeTableRow,
 } from './native-table-reconstruct.js';
 import { budgetRowsToText, readCorteCloudBudgetPage, type BudgetRow } from './cortecloud-budget.js';
+import { readDinaboxPage } from './dinabox-sheets.js';
 import { readPlaniSheetPage } from './plani-sheets.js';
 import { looksLikePieceList, plainTextLines } from './plain-text-page.js';
 import { renderPdfPages, type RenderedPage } from './pdf-renderer.js';
@@ -238,6 +239,13 @@ export async function extractPdfTableText(
       if (cutPlan) {
         cutPlanRows.push(...cutPlan.rows);
         statedTotal = cutPlan.statedTotal ?? statedTotal;
+        continue;
+      }
+      // Plano de corte do DinaBox (uma chapa por página, tabela "C Q E Nome A L F").
+      const dinaboxSheet = readDinaboxPage(nativeWords);
+      if (dinaboxSheet) {
+        planRows.push(...dinaboxSheet.rows);
+        planStated = planStated != null && dinaboxSheet.statedPieces != null ? planStated + dinaboxSheet.statedPieces : null;
         continue;
       }
       // Plano de corte do Plani (uma chapa por página, legenda "A 2010 x 795" e etiquetas "1.A").

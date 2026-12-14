@@ -42,6 +42,13 @@ describe('readDinaboxPage', () => {
       ...row(216, '4', '1', ['Topo'], '769.00', '480.00'),
     ]);
     expect(readDinaboxPage(words)).toEqual({
+      material: 'Gianduia 15mm',
+      table: [
+        { code: 1, qty: 1, name: 'Base', length: '719.00', width: '400.00' },
+        { code: 2, qty: 2, name: 'Tamponamento', length: '1680.00', width: '350.00' },
+        { code: 3, qty: 1, name: 'Direita - Sem puxador Reta', length: '946.00', width: '622.00' },
+        { code: 4, qty: 1, name: 'Topo', length: '769.00', width: '480.00' },
+      ],
       rows: [
         '1\t719.00\t400.00\tBase\tGianduia 15mm',
         '2\t1680.00\t350.00\tTamponamento\tGianduia 15mm',

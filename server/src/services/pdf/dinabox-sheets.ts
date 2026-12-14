@@ -21,9 +21,13 @@
  * décimo). O desenho ao lado da tabela não é lido.
  * ---------------------------------------------------------------------------
  */
+import type { DinaboxTableRow } from './dinabox-fita.js';
 import type { OcrWord } from './table-reconstruct.js';
 
 export interface DinaboxSheet {
+  /** As mesmas linhas da tabela, com o código (C): o desenho da chapa é lido contra elas para achar a fita. */
+  table: DinaboxTableRow[];
+  material: string;
   /** Linhas "Quantidade, Comprimento, Largura, Função, Material" da chapa. */
   rows: string[];
   /** "Total de peças" do cabeçalho, se achou. */
@@ -77,6 +81,7 @@ export function readDinaboxPage(words: OcrWord[]): DinaboxSheet | null {
   }
 
   interface Row {
+    code: number;
     qty: number;
     name: string;
     length: string;
@@ -93,7 +98,7 @@ export function readDinaboxPage(words: OcrWord[]): DinaboxSheet | null {
     const width = cells.find((w) => Math.abs(w.left - lHead.left) < 10 && MEASURE_RE.test(w.text));
     const label = cells.filter((w) => w.left >= nome.left - 3 && w.left < aHead.left - 3).map((w) => w.text);
     if (code && qty && length && width) {
-      rows.push({ qty: Number(qty.text), name: label.join(' '), length: length.text, width: width.text });
+      rows.push({ code: Number(code.text), qty: Number(qty.text), name: label.join(' '), length: length.text, width: width.text });
       lastTop = line[0]!.top;
     } else if (rows.length > 0 && !code && !qty && !length && !width && label.length > 0 && line[0]!.top - lastTop < 14) {
       // Segunda linha do nome ("puxador - Reta"): ainda é a peça de cima. A data do rodapé, mais abaixo, não é.
@@ -103,6 +108,8 @@ export function readDinaboxPage(words: OcrWord[]): DinaboxSheet | null {
   }
   if (rows.length === 0) return null;
   return {
+    table: rows.map((r) => ({ code: r.code, qty: r.qty, name: r.name, length: r.length, width: r.width })),
+    material,
     rows: rows.map((r) => [String(r.qty), r.length, r.width, r.name, material].join('\t')),
     statedPieces: stated ? Number(stated) : null,
     countedPieces: rows.reduce((sum, r) => sum + r.qty, 0),

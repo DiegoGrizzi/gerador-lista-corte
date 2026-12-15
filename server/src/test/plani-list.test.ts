@@ -1,7 +1,8 @@
 import sharp from 'sharp';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { fitaCells, readBordaSides, readPlaniListPage, type BordaSides } from '../services/pdf/plani-list.js';
+import { extractPdfTableText, type PdfTableExtractorDeps } from '../services/pdf/pdf-table-extractor.js';
 import type { OcrWord } from '../services/pdf/table-reconstruct.js';
 
 const WIDTH = 160;
@@ -127,8 +128,86 @@ describe('readPlaniListPage', () => {
     ]);
   });
 
+  it('lê a lista que veio como imagem: cabeçalho com barra, sujeira do OCR e quantidade só por dígitos', async () => {
+    const { words, image } = await listPage();
+    const noisy = words.map((w) => {
+      if (w.text === 'Descrição' && w.left > 300) return { ...w, text: '|Descrição' };
+      if (w.text === 'Matéria-prima') return { ...w, text: '|Matéria-prima' };
+      // O OCR lê a quantidade errado ("20" vira "zo") e o hífen vira travessão.
+      if (w.left === 191 && w.top > 80) return { ...w, text: w.text === '20' ? 'zo' : 'i' };
+      if (w.text === '-') return { ...w, text: '—' };
+      return w;
+    });
+    // Sujeira do desenho da borda, lida como texto, logo antes da medida e no fim da matéria-prima.
+    noisy.push(word('Teo', 310, 88.5), word('4', 312, 108), word(')', 700, 88.5));
+    // Leitor de dígitos: devolve a quantidade de cada linha na posição do recorte da coluna (3 px por ponto, 30 de margem).
+    const readDigits = async (): Promise<OcrWord[]> => {
+      const top = (text: string, rowTop: number): OcrWord => ({
+        text,
+        left: 40,
+        top: (rowTop + 3.75) * 3 - Math.round((88.5 - 2) * 3) + 30 - 10,
+        width: 20,
+        height: 20,
+      });
+      return [top('20', 88.5), top('1', 108)];
+    };
+    const result = await readPlaniListPage(noisy, 842, image, readDigits);
+    expect(result?.rows).toEqual([
+      'Tampo Linear Reto\t20\t2300\t550\tMDF Grafite 15mm\t✓\t✓\t✓\t✓',
+      'Tampo Reto\t1\t100\t550\tMDF Grafite 15mm\t\t\t✓\t',
+    ]);
+  });
+
+  it('sem leitor de dígitos e com a quantidade ilegível, pula a linha em vez de inventar', async () => {
+    const { words, image } = await listPage();
+    const result = await readPlaniListPage(
+      words.map((w) => (w.left === 191 && w.top > 100 ? { ...w, text: 'i' } : w)),
+      842,
+      image,
+    );
+    expect(result?.rows).toEqual(['Tampo Linear Reto\t20\t2300\t550\tMDF Grafite 15mm\t✓\t✓\t✓\t✓']);
+  });
+
   it('devolve null para uma página que não é dessa lista', async () => {
     const { image } = await listPage();
     expect(await readPlaniListPage([word('Lista', 10, 10)], 842, image)).toBeNull();
+  });
+});
+
+describe('extractPdfTableText com a lista Plani em imagem', () => {
+  it('sem texto no PDF, usa o OCR para o texto e o desenho da borda para a fita', async () => {
+    const { words, image } = await listPage();
+    // O OCR devolve a posição em pixels (a imagem tem 3 px por ponto) e erra a quantidade da primeira linha.
+    const ocrWords = words.map((w) => ({
+      text: w.left === 191 && w.top > 80 ? 'zo' : w.text,
+      left: w.left * 3,
+      top: w.top * 3,
+      width: w.width * 3,
+      height: w.height * 3,
+    }));
+    const deps: PdfTableExtractorDeps = {
+      extractNativePdfWords: vi.fn().mockResolvedValue([{ pageNumber: 1, pageWidth: 842, pageHeight: 595, words: [] }]),
+      reconstructNativeTableRows: vi.fn().mockReturnValue(null),
+      nativeTableRowsToText: vi.fn().mockReturnValue(''),
+      renderPdfPages: vi.fn().mockResolvedValue([{ pageNumber: 1, imageBuffer: image }]),
+      detectRotation: vi.fn().mockResolvedValue(0),
+      rotateImage: vi.fn(),
+      recognizeWords: vi.fn().mockResolvedValue(ocrWords),
+      reconstructTableText: vi.fn().mockReturnValue(null),
+      recognizeDigitWords: vi.fn().mockImplementation(() =>
+        Promise.resolve([
+          { text: '20', left: 40, top: (88.5 + 3.75) * 3 - Math.round((88.5 - 2) * 3) + 30 - 10, width: 20, height: 20 },
+          { text: '1', left: 40, top: (108 + 3.75) * 3 - Math.round((88.5 - 2) * 3) + 30 - 10, width: 20, height: 20 },
+        ]),
+      ),
+      tesseractPath: 'tesseract',
+      lang: 'por',
+    };
+    const text = await extractPdfTableText(Buffer.from('fake-pdf'), deps);
+    expect(text.split('\n')).toEqual([
+      'Função\tQuantidade\tComprimento\tLargura\tMaterial\tFita C1\tFita C2\tFita L1\tFita L2',
+      'Tampo Linear Reto\t20\t2300\t550\tMDF Grafite 15mm\t✓\t✓\t✓\t✓',
+      'Tampo Reto\t1\t100\t550\tMDF Grafite 15mm\t\t\t✓\t',
+    ]);
   });
 });

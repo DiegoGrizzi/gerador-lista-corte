@@ -1,7 +1,8 @@
 /**
  * plani-list.ts
  * ---------------------------------------------------------------------------
- * Lê a "Lista de Corte Simplificada" do Plani (PDF com texto de verdade):
+ * Lê a "Lista de Corte Simplificada" do Plani. Serve ao PDF com texto de verdade e ao que
+ * veio só como imagem (as palavras vêm do OCR, ver pdf-table-extractor.ts):
  *
  *   Descrição            Quantidade  Dimensão           Borda  Descrição da fita  Veio  Matéria-prima
  *   2568-Tampo Linear    20          2300 x 550 x 15.1  [desenho]  19-1-Grafite         Guararapes.Colors.Grafite - MDF - 15.1
@@ -35,8 +36,13 @@ export interface BordaSides {
 }
 
 const NUM = '\\d+(?:\\.\\d+)?';
-const DIMENSION_RE = new RegExp(`^(${NUM})\\s*x\\s*(${NUM})(?:\\s*x\\s*(${NUM}))?`);
+// Sem âncora no início: o OCR deixa sujeira do desenho da borda antes da medida.
+const DIMENSION_RE = new RegExp(`(${NUM})\\s*x\\s*(${NUM})(?:\\s*x\\s*(${NUM}))?`);
 const sameLine = (a: OcrWord, b: OcrWord): boolean => Math.abs(a.top - b.top) < Math.max(2.5, a.height * 0.5);
+
+/** Mesma linha de texto pelo centro da palavra: o hífen do OCR é baixinho e fica mais embaixo que as letras. */
+const sameTextLine = (a: OcrWord, b: OcrWord): boolean =>
+  Math.abs(a.top + a.height / 2 - (b.top + b.height / 2)) < Math.max(2.5, Math.max(a.height, b.height) * 0.5);
 
 /** Pixel escuro (traço preto): o contorno fino e a faixa cheia. */
 const isDark = (value: number): boolean => value < 110;
@@ -120,17 +126,21 @@ export async function readPlaniListPage(
   words: OcrWord[],
   pageWidth: number,
   imageBuffer: Buffer,
+  /** Só dígitos de um recorte (OCR): usado na quantidade, que o OCR comum confunde ("1" vira "i"). */
+  readDigits?: DigitReader,
 ): Promise<PlaniListPage | null> {
-  const head = words.find((w) => w.text === 'Quantidad');
+  // O OCR cola a barra da tabela no texto ("|Descrição"); no texto nativo não há barra.
+  const text = (w: OcrWord): string => w.text.replace(/^\|+|\|+$/g, '');
+  const head = words.find((w) => /^Quantidad/.test(text(w)));
   if (!head) return null;
-  const header = (name: string): OcrWord | undefined => words.find((w) => w.text === name && sameLine(w, head));
+  const header = (name: string): OcrWord | undefined => words.find((w) => text(w) === name && sameLine(w, head));
   const desc = header('Descrição');
   const dim = header('Dimensão');
   const borda = header('Borda');
   const veio = header('Veio');
   const mat = header('Matéria-prima');
   // "Descrição da fita de borda": a segunda "Descrição" da linha.
-  const fitaHead = words.filter((w) => w.text === 'Descrição' && sameLine(w, head)).sort((a, b) => a.left - b.left)[1];
+  const fitaHead = words.filter((w) => text(w) === 'Descrição' && sameLine(w, head)).sort((a, b) => a.left - b.left)[1];
   if (!desc || !dim || !borda || !fitaHead || !veio || !mat) return null;
 
   const cols: Record<'name' | 'qty' | 'dim' | 'mat', Column> = {
@@ -156,22 +166,32 @@ export async function readPlaniListPage(
   const bordaCenter = borda.left + borda.width / 2;
   const bordaLeft = bordaRight - 2 * (bordaRight - bordaCenter);
 
+  // Quantidade lida só com dígitos, da coluna inteira de uma vez, pela posição de cada linha.
+  const digitQty = readDigits ? await readQtyColumn(starts, cols.qty, head, gray, scale, readDigits) : null;
+
   const rows: string[] = [];
   for (const [index, start] of starts.entries()) {
     const nextTop = starts[index + 1]?.top ?? start.top + (index > 0 ? start.top - starts[index - 1]!.top : 20);
-    const inBand = (w: OcrWord): boolean => w.top >= start.top - 1 && w.top < nextTop - 1;
+    // A linha vai do meio do espaço até a anterior até o meio do espaço até a seguinte: o texto de uma
+    // célula que quebra em duas linhas (a matéria-prima) fica na linha certa mesmo começando mais acima.
+    const prevTop = starts[index - 1]?.top ?? start.top - (nextTop - start.top);
+    const bandTop = (prevTop + start.top) / 2;
+    const bandBottom = (start.top + nextTop) / 2;
+    const inBand = (w: OcrWord): boolean => w.top + w.height / 2 >= bandTop + start.height / 2 && w.top + w.height / 2 < bandBottom + start.height / 2;
     const band = words.filter(inBand);
     const join = (c: Column): string =>
       band
         .filter((w) => inColumn(w, c))
-        .sort((a, b) => a.top - b.top || a.left - b.left)
+        .sort((a, b) => (sameTextLine(a, b) ? a.left - b.left : a.top - b.top))
         .map((w) => w.text)
         .join(' ');
 
-    const name = join(cols.name).replace(/^\d+-/, '').trim();
-    const qty = Number(join(cols.qty));
+    const name = join(cols.name).replace(/^\d+-/, '').replace(/(^|\s)[-—–_|]+(?=\s|$)/g, '$1').replace(/\s+/g, ' ').trim();
+    const qtyText = join(cols.qty);
+    const qty = digitQty?.get(index) ?? (/^\d+$/.test(qtyText) ? Number(qtyText) : NaN);
     const dimension = DIMENSION_RE.exec(join(cols.dim));
-    const material = join(cols.mat);
+    // O OCR cola pedaços da linha da tabela no texto ("15)", "|") e troca o hífen por travessão.
+    const material = join(cols.mat).replace(/[—–]/g, '-').replace(/(\s*-){2,}/g, ' -').replace(/[|)\]]+/g, '').replace(/^[-\s]+/, '').trim();
     if (!dimension || !Number.isFinite(qty) || qty <= 0) continue;
     const length = Number(dimension[1]);
     const width = Number(dimension[2]);
@@ -199,3 +219,56 @@ export async function readPlaniListPage(
 }
 
 const fitaHeaderLeft = (word: OcrWord): number => word.left - 1;
+
+export type DigitReader = (png: Buffer) => Promise<OcrWord[]>;
+
+/**
+ * Lê a coluna Quantidade inteira com OCR só de dígitos e devolve a quantidade de cada linha
+ * (índice da linha em `starts`). Linha sem número lido não entra no mapa: vale o OCR comum.
+ */
+async function readQtyColumn(
+  starts: OcrWord[],
+  qtyColumn: Column,
+  head: OcrWord,
+  gray: { data: Buffer; info: { width: number; height: number } },
+  scale: number,
+  readDigits: DigitReader,
+): Promise<Map<number, number> | null> {
+  const x0 = Math.max(0, Math.round((qtyColumn.left + 3) * scale));
+  const x1 = Math.min(gray.info.width, Math.round((qtyColumn.right - 3) * scale));
+  const y0 = Math.max(0, Math.round((starts[0]!.top - 2) * scale));
+  const last = starts[starts.length - 1]!;
+  const lastHeight = starts.length > 1 ? last.top - starts[starts.length - 2]!.top : 20;
+  const y1 = Math.min(gray.info.height, Math.round((last.top + lastHeight) * scale));
+  if (x1 - x0 < 10 || y1 - y0 < 10) return null;
+  const PAD = 30;
+  const cropWidth = x1 - x0;
+  const cropHeight = y1 - y0;
+  const crop = Buffer.alloc(cropWidth * cropHeight);
+  for (let y = 0; y < cropHeight; y++) {
+    gray.data.copy(crop, y * cropWidth, (y0 + y) * gray.info.width + x0, (y0 + y) * gray.info.width + x1);
+  }
+  // As linhas da tabela cruzam o recorte de ponta a ponta e atrapalham o OCR: somem antes.
+  for (let y = 0; y < cropHeight; y++) {
+    let dark = 0;
+    for (let x = 0; x < cropWidth; x++) if (crop[y * cropWidth + x]! < 140) dark++;
+    if (dark / cropWidth > 0.6) crop.fill(255, y * cropWidth, (y + 1) * cropWidth);
+  }
+  const png = await sharp(crop, { raw: { width: cropWidth, height: cropHeight, channels: 1 } })
+    .extend({ top: PAD, bottom: PAD, left: PAD, right: PAD, background: { r: 255, g: 255, b: 255 } })
+    .threshold(140)
+    .png()
+    .toBuffer();
+  const digits = await readDigits(png);
+  const result = new Map<number, number>();
+  for (const word of digits) {
+    const digitsOnly = word.text.replace(/\.+$/, '');
+    if (!/^\d+$/.test(digitsOnly)) continue;
+    const centerY = (word.top + word.height / 2 - PAD + y0) / scale;
+    // A linha é a última cujo início fica acima do centro do dígito.
+    let index = -1;
+    for (let i = 0; i < starts.length; i++) if (starts[i]!.top - 2 <= centerY) index = i;
+    if (index >= 0 && !result.has(index)) result.set(index, Number(digitsOnly));
+  }
+  return result;
+}

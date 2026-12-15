@@ -21,6 +21,8 @@
  * ../ocr/ocr-orchestrator.ts.
  * ---------------------------------------------------------------------------
  */
+import fs from 'node:fs/promises';
+
 import sharp from 'sharp';
 
 import { cleanupTempFile, writeTempImage } from '../temp-file.js';
@@ -221,6 +223,39 @@ async function readDinaboxLabel(png: Buffer, deps: PdfTableExtractorDeps): Promi
   }
 }
 
+/**
+ * Lista de Corte Simplificada do Plani que veio como imagem (sem texto no PDF): o OCR dá o texto
+ * e a posição das colunas, e o leitor da lista lê a fita pelo desenho da coluna Borda.
+ * As palavras do OCR são convertidas de pixel para ponto, que é a unidade que o leitor espera.
+ */
+async function readPlaniListFromOcr(
+  words: OcrWord[],
+  uprightPath: string,
+  renderedImage: Buffer,
+  pageWidthPt: number,
+  deps: PdfTableExtractorDeps,
+): Promise<string[] | null> {
+  if (!words.some((w) => /^\|?Quantidad/.test(w.text))) return null;
+  const renderedWidth = (await sharp(renderedImage).metadata()).width ?? 0;
+  if (renderedWidth === 0 || pageWidthPt <= 0) return null;
+  const scale = renderedWidth / pageWidthPt;
+  const upright = await fs.readFile(uprightPath);
+  const uprightWidth = (await sharp(upright).metadata()).width ?? 0;
+  const inPoints = words.map((w) => ({ ...w, left: w.left / scale, top: w.top / scale, width: w.width / scale, height: w.height / scale }));
+  const readDigits = deps.recognizeDigitWords
+    ? async (png: Buffer): Promise<OcrWord[]> => {
+        const path = await writeTempImage(png, '.png');
+        try {
+          return await deps.recognizeDigitWords!(deps.tesseractPath, path);
+        } finally {
+          await cleanupTempFile(path);
+        }
+      }
+    : undefined;
+  const list = await readPlaniListPage(inPoints, uprightWidth / scale, upright, readDigits);
+  return list?.rows ?? null;
+}
+
 export interface ExtractPdfOptions {
   /** Nome do arquivo enviado: no SCM CutPlan a cor do material só aparece nele. */
   fileName?: string;
@@ -345,6 +380,17 @@ export async function extractPdfTableText(
             budgetStated = budget.statedTotal ?? budgetStated;
             break;
           }
+        }
+        const planiListText = await readPlaniListFromOcr(
+          words,
+          correctedPath,
+          page.imageBuffer,
+          nativePages[i]?.pageWidth ?? 0,
+          deps,
+        ).catch(() => null);
+        if (planiListText) {
+          planiListRows.push(...planiListText);
+          break;
         }
         const tableText = deps.reconstructTableText(words);
         if (tableText) {

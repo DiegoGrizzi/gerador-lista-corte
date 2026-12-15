@@ -10,6 +10,8 @@ interface Drawn {
   h: number;
   /** Lados com a linha azul de fita. */
   sides: Array<'top' | 'bottom' | 'left' | 'right'>;
+  /** Lados com a linha verde de usinagem: o CorteCloud não aceita, então nunca vira fita. */
+  machining?: Array<'top' | 'bottom' | 'left' | 'right'>;
 }
 
 /** Desenho da chapa como o DinaBox faz: peça azul clara com borda cinza; fita = linha azul forte por dentro. */
@@ -27,6 +29,19 @@ async function sheet(pieces: Drawn[]): Promise<Buffer> {
         p.sides.includes('bottom') ? line(p.x + inset, p.y + p.h - inset, p.x + p.w - inset, p.y + p.h - inset) : '',
         p.sides.includes('left') ? line(p.x + inset, p.y + inset, p.x + inset, p.y + p.h - inset) : '',
         p.sides.includes('right') ? line(p.x + p.w - inset, p.y + inset, p.x + p.w - inset, p.y + p.h - inset) : '',
+        ...(['top', 'bottom', 'left', 'right'] as const)
+          .filter((side) => p.machining?.includes(side))
+          .map((side) => {
+            const [x1, y1, x2, y2] =
+              side === 'top'
+                ? [p.x + inset, p.y + inset, p.x + p.w - inset, p.y + inset]
+                : side === 'bottom'
+                  ? [p.x + inset, p.y + p.h - inset, p.x + p.w - inset, p.y + p.h - inset]
+                  : side === 'left'
+                    ? [p.x + inset, p.y + inset, p.x + inset, p.y + p.h - inset]
+                    : [p.x + p.w - inset, p.y + inset, p.x + p.w - inset, p.y + p.h - inset];
+            return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#00a000" stroke-width="3"/>`;
+          }),
       ].join('');
     })
     .join('');
@@ -46,6 +61,19 @@ describe('readDinaboxShapes', () => {
     expect(shapes).toHaveLength(2);
     const wide = shapes.find((s) => s.width > s.height)!;
     expect(wide.edges).toEqual({ top: true, bottom: false, left: true, right: false });
+    const tall = shapes.find((s) => s.height > s.width)!;
+    expect(tall.edges).toEqual({ top: false, bottom: false, left: false, right: false });
+  });
+
+  it('a linha verde (usinagem) não vira fita, nem sozinha nem ao lado de um lado com fita azul', async () => {
+    const image = await sheet([
+      { x: 20, y: 20, w: 300, h: 200, sides: ['top'], machining: ['bottom', 'left'] },
+      { x: 340, y: 20, w: 200, h: 300, sides: [], machining: ['top', 'bottom', 'left', 'right'] },
+    ]);
+    const shapes = await readDinaboxShapes(image);
+    expect(shapes).toHaveLength(2);
+    const wide = shapes.find((s) => s.width > s.height)!;
+    expect(wide.edges).toEqual({ top: true, bottom: false, left: false, right: false });
     const tall = shapes.find((s) => s.height > s.width)!;
     expect(tall.edges).toEqual({ top: false, bottom: false, left: false, right: false });
   });

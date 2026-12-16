@@ -49,6 +49,7 @@ import {
 } from './native-table-reconstruct.js';
 import { budgetRowsToText, readCorteCloudBudgetPage, type BudgetRow } from './cortecloud-budget.js';
 import { dinaboxRowsWithFita } from './dinabox-fita.js';
+import { newManualState, readManualPage } from './manual-corte.js';
 import { readDinaboxPage } from './dinabox-sheets.js';
 import { PLANI_LIST_HEADER, readPlaniListPage } from './plani-list.js';
 import { extractPlaniPageEdges, type PlaniPageEdges } from './plani-edges.js';
@@ -284,6 +285,10 @@ export async function extractPdfTableText(
   // Plano do Plani: peças e tracejado (fita) de cada página, lidos do PDF uma vez só.
   let planiEdges: Array<PlaniPageEdges | null> | null | undefined;
   const planiFitaRows: string[] = [];
+  // Manual técnico de móvel: as páginas do texto corrido (materiais, ferragens) não são peças e saem do resultado.
+  const manualRows: string[] = [];
+  const manualState = newManualState();
+  const plainTextBlocks = new Set<number>();
 
   for (let i = 0; i < renderedPages.length; i++) {
     const page = renderedPages[i]!;
@@ -301,6 +306,12 @@ export async function extractPdfTableText(
       const planiList = await readPlaniListPage(nativeWords, nativePages[i]?.pageWidth ?? 0, page.imageBuffer);
       if (planiList) {
         planiListRows.push(...planiList.rows);
+        continue;
+      }
+      // Manual técnico de móvel com tabelas "Cód. Qtd. Nome da Peça Medidas (cm) Posição e Fitagem".
+      const manual = readManualPage(nativeWords, nativePages[i]?.pageWidth ?? 0, manualState);
+      if (manual) {
+        manualRows.push(...manual.rows);
         continue;
       }
       // Plano de corte do DinaBox (uma chapa por página, tabela "C Q E Nome A L F").
@@ -339,6 +350,7 @@ export async function extractPdfTableText(
       // e o leitor de listas as entende (ver plain-text-page.ts).
       const lines = plainTextLines(nativeWords);
       if (looksLikePieceList(lines)) {
+        plainTextBlocks.add(tableBlocks.length);
         tableBlocks.push(lines.join('\n'));
         continue;
       }
@@ -406,6 +418,10 @@ export async function extractPdfTableText(
     }
   }
 
+  if (manualRows.length > 0) {
+    for (const index of [...plainTextBlocks].sort((a, b) => b - a)) tableBlocks.splice(index, 1);
+    tableBlocks.push([PLANI_LIST_HEADER, ...manualRows].join('\n'));
+  }
   if (cutPlanRows.length > 0) tableBlocks.push(cutPlanRowsToText(cutPlanRows));
   if (planiListRows.length > 0) tableBlocks.push([PLANI_LIST_HEADER, ...planiListRows].join('\n'));
   if (budgetRows.length > 0) {

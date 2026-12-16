@@ -1684,3 +1684,54 @@ describe('analyzeText — seções "Fita os quatro lados" / "um lado maior e men
     expect(pieces[0]!.qtd).toBe(2);
   });
 });
+
+describe('analyzeText — "qtd--medida x medida" com ponto sobrando e material em linha solta (lista real)', () => {
+  const LISTA = [
+    'branco',
+    '2--45.5. x 37-- fita 4 lado',
+    '4--45.5 x 65..',
+    '8--8. x 40',
+    '1--46. x 77',
+    '',
+    'Riviera',
+    '4--16 x 39.5',
+    '1--3.5 x 67',
+  ].join('\n');
+
+  it('lê a medida seguida de ponto ("45.5. x 37", "8. x 40") em vez de perder a linha em silêncio', () => {
+    const result = analyzeText(LISTA, makeNextId());
+
+    expect(result.discarded).toEqual([]);
+    expect(result.pieces.map((p) => [p.qtd, p.compr, p.larg])).toEqual([
+      [2, 45.5, 37],
+      [4, 45.5, 65],
+      [8, 8, 40],
+      [1, 46, 77],
+      [4, 16, 39.5],
+      [1, 3.5, 67],
+    ]);
+  });
+
+  it('nome solto antes de cada bloco ("branco", "Riviera") vale como material das peças de baixo', () => {
+    const result = analyzeText(LISTA, makeNextId());
+
+    expect(result.materialMentioned).toBe(true);
+    expect(result.pieces.map((p) => p.material)).toEqual([
+      'branco', 'branco', 'branco', 'branco', 'Riviera', 'Riviera',
+    ]);
+  });
+
+  it('a fita escrita numa linha vale só para a peça dela', () => {
+    const result = analyzeText(LISTA, makeNextId());
+
+    expect(result.pieces[0]!.fita).toEqual({ c1: true, c2: true, l1: true, l2: true });
+    expect(result.pieces[1]!.fita).toEqual({ c1: false, c2: false, l1: false, l2: false });
+  });
+
+  it('um título solto no topo, com um só bloco, continua sem virar material', () => {
+    const result = analyzeText(['Plano de corte', '2--45 x 37'].join('\n'), makeNextId());
+
+    expect(result.pieces).toHaveLength(1);
+    expect(result.pieces[0]!.material).toBe('');
+  });
+});

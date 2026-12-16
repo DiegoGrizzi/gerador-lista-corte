@@ -100,6 +100,10 @@ import type {
  * seguido de uma nota de fita entre parênteses: "Nichos:", "Portas:  (todas
  * fitado 4 lados )".
  */
+/** Linha solta que é conversa, não nome de material (ver pieceContext). */
+const NOT_A_MATERIAL_NAME_RE =
+  /^(?:bom\s+dia|boa\s+(?:tarde|noite)|ol[aá]|oi|obrigad[oa]|segue|lista|pedido|or[cç]amento|cliente|corte|pe[cç]as?)\b/i;
+
 /**
  * Rótulo de seção terminado em ponto, com o material opcional depois:
  * "Laterias. Naval", "Base. Naval.", "Portas.", "Portas .". Só vale quando a
@@ -195,6 +199,8 @@ export function analyzeText(
    * parte do tempo; só é preenchido entre essas duas linhas.
    */
   let pendingMaterialName: string | null = null;
+  /** Ver o cálculo logo antes da leitura linha a linha. */
+  let bareNamesAreMaterials = false;
 
   // Peças/itens de conferência que ainda esperam por material, fita ou
   // espessura declarados mais abaixo na mensagem.
@@ -236,6 +242,20 @@ export function analyzeText(
    * a cor do bloco atual com a espessura citada.
    */
   const declaredMaterials: { material: string; thickness: number }[] = [];
+
+  /**
+   * Contexto para uma peça de linha comum. Um nome solto na linha de cima
+   * ("Branco", "Riviera"), sem espessura, vale como o material dela: sem isso
+   * ele ficava esperando uma linha de espessura que nunca vinha e a peça saía
+   * sem material. Só vale quando a lista é feita desses blocos (ver
+   * bareNamesAreMaterials): um título solto no topo ("Plano de corte") não é material.
+   */
+  function pieceContext(): ParseContext {
+    if (bareNamesAreMaterials && pendingMaterialName && !NOT_A_MATERIAL_NAME_RE.test(pendingMaterialName)) {
+      setNewMaterial(pendingMaterialName, null, null);
+    }
+    return snapshotContext();
+  }
 
   function snapshotContext(): ParseContext {
     return {
@@ -465,6 +485,19 @@ export function analyzeText(
     joinSplitQuantityLines(mergeMdfThicknessAndColorLines(textResolved)),
   );
 
+  // Lista em blocos ("branco" / peças / "Riviera" / peças): 2 ou mais nomes soltos,
+  // cada um com uma peça logo na linha de baixo, são cabeçalhos de material.
+  const textLines = expandedText.split('\n').map((l) => l.trim());
+  bareNamesAreMaterials =
+    textLines.filter(
+      (l, i) =>
+        NAME_ONLY_LINE_RE.test(l) &&
+        !NOT_A_MATERIAL_NAME_RE.test(l) &&
+        classifyHeaderLine(l) === 'unknown' &&
+        i + 1 < textLines.length &&
+        tryMatchPieceLine(textLines[i + 1]!) != null,
+    ).length >= 2;
+
   expandedText.split('\n').forEach((rawLine) => {
     // Marcador de lista ("* 4 peças ...", "• ...", "- ...") — só quando
     // seguido de espaço, pra não confundir com "*negrito*" do WhatsApp nem
@@ -677,7 +710,7 @@ export function analyzeText(
         pushDiscarded(line);
         return;
       }
-      addDimensionFirstPiece(dimensionFirstMatch, snapshotContext());
+      addDimensionFirstPiece(dimensionFirstMatch, pieceContext());
       if (fitaCodes.length > 0) applyFitaCodesToPiece(pieces[pieces.length - 1]!, fitaCodes);
       return;
     }
@@ -688,7 +721,7 @@ export function analyzeText(
         pushDiscarded(line);
         return;
       }
-      addDimensionFirstPiece(pcAsteriskMatch, snapshotContext());
+      addDimensionFirstPiece(pcAsteriskMatch, pieceContext());
       if (fitaCodes.length > 0) applyFitaCodesToPiece(pieces[pieces.length - 1]!, fitaCodes);
       return;
     }
@@ -725,7 +758,7 @@ export function analyzeText(
           return;
         }
 
-        addSinglePiece(match, snapshotContext());
+        addSinglePiece(match, pieceContext());
         if (fitaCodes.length > 0) applyFitaCodesToPiece(pieces[pieces.length - 1]!, fitaCodes);
         return;
       }

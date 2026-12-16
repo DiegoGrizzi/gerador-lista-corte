@@ -42,7 +42,7 @@ export const QUANTITY_RE = new RegExp('^(\\d+)\\s*(' + QUANTITY_MARKER_WORDS + '
  * "fita" faz parte de "fitado", não é a marcação de fita no número.
  */
 export const DIMENSIONS_RE =
-  /(\d+(?:[.,']\d+)?)\s*(fita(?=\s*(?:x|×|pro)))?\s*(?:x|×|pro|\/|\*)\s*(\d+(?:[.,']\d+)?)\s*(fita(?![a-zà-öø-ÿ]))?(?:\s*(?:x|×|pro|\*)?\s*(\d+(?:[.,']\d+)?))?/i;
+  /(\d+(?:[.,']\d+)?)\.?\s*(fita(?=\s*(?:x|×|pro)))?\s*(?:x|×|pro|\/|\*)\s*(\d+(?:[.,']\d+)?)\s*(fita(?![a-zà-öø-ÿ]))?(?:\s*(?:x|×|pro|\*)?\s*(\d+(?:[.,']\d+)?))?/i;
 
 /**
  * Igual a DIMENSIONS_RE, mas sem aceitar "/" como separador.
@@ -51,7 +51,7 @@ export const DIMENSIONS_RE =
  * seria lida como uma peça de 1x4.
  */
 export const DIMENSIONS_NO_SLASH_RE =
-  /(\d+(?:[.,']\d+)?)\s*(fita(?=\s*(?:x|×|pro)))?\s*(?:x|×|pro|\*)\s*(\d+(?:[.,']\d+)?)\s*(fita(?![a-zà-öø-ÿ]))?(?:\s*(?:x|×|pro|\*)?\s*(\d+(?:[.,']\d+)?))?/i;
+  /(\d+(?:[.,']\d+)?)\.?\s*(fita(?=\s*(?:x|×|pro)))?\s*(?:x|×|pro|\*)\s*(\d+(?:[.,']\d+)?)\s*(fita(?![a-zà-öø-ÿ]))?(?:\s*(?:x|×|pro|\*)?\s*(\d+(?:[.,']\d+)?))?/i;
 
 /**
  * Formato alternativo, com as medidas ANTES da quantidade e separadas dela

@@ -1781,3 +1781,62 @@ describe('analyzeText — cabeçalho "COMPENSADO 15mm NAVAL" (foto real)', () =>
     expect(result.pieces[0]!.thicknessMm).toBe(18);
   });
 });
+
+describe('analyzeText — "veio no maior/menor" e fita "3lados 2menor 1maior" (lista real)', () => {
+  const LISTA = [
+    '2 peças 553x606x18mm veio no menor 🟤 fita 3lados 2menor 1maior',
+    '4pecas 713x582x18mm veio no maior 🟤 fita 3lados 2maior 1 menor',
+    '4 peças 206x746x18mm veios no menor 🟤 fita 3lados 2menor 1maior',
+    '1 peças 653x480x18mm veios no maior 🟤 fita 3 lados 2 maior 1 menor',
+    '8pecas 486x586x6mm 🟤 veios no menor',
+    '8 peças 1656x586x6mm 🟤 veios no maior',
+  ].join('\n\n');
+
+  it('lê quantidade, medidas e espessura, sem sobrar texto de veio nem emoji na Função', () => {
+    const result = analyzeText(LISTA, makeNextId());
+
+    expect(result.discarded).toEqual([]);
+    expect(result.pieces.map((p) => [p.qtd, p.compr, p.larg, p.thicknessMm, p.funcao])).toEqual([
+      [2, 553, 606, 18, ''],
+      [4, 713, 582, 18, ''],
+      [4, 206, 746, 18, ''],
+      [1, 653, 480, 18, ''],
+      [8, 486, 586, 6, ''],
+      [8, 1656, 586, 6, ''],
+    ]);
+  });
+
+  it('"3lados 2menor 1maior" fita as duas bordas menores e uma maior, seguindo a medida real', () => {
+    const [a, b, c, d] = analyzeText(LISTA, makeNextId()).pieces;
+
+    // 553 x 606: o lado menor é o comprimento (c1, c2); o maior, a largura (l1).
+    expect(a!.fita).toEqual({ c1: true, c2: true, l1: true, l2: false });
+    // 713 x 582: o lado maior é o comprimento (c1, c2); o menor, a largura (l1).
+    expect(b!.fita).toEqual({ c1: true, c2: true, l1: true, l2: false });
+    // 206 x 746: o menor é o comprimento (c1, c2); o maior, a largura (l1).
+    expect(c!.fita).toEqual({ c1: true, c2: true, l1: true, l2: false });
+    expect(d!.fita).toEqual({ c1: true, c2: true, l1: true, l2: false });
+  });
+
+  it('"veio no maior" põe a medida maior primeiro e "veio no menor", a menor primeiro', () => {
+    const result = analyzeText(
+      ['3 peças 400x800x18mm veio no maior', '3 peças 800x400x18mm veio no menor', '3 peças 800x400x18mm veio no maior'].join('\n'),
+      makeNextId(),
+    );
+
+    expect(result.pieces.map((p) => [p.compr, p.larg])).toEqual([
+      [800, 400],
+      [400, 800],
+      [800, 400],
+    ]);
+    expect(result.pieces[0]!.assumptions).toContain('veio no maior: medida maior primeiro (ordem trocada)');
+    expect(result.pieces[2]!.assumptions ?? []).not.toContain('veio no maior: medida maior primeiro (ordem trocada)');
+  });
+
+  it('a fita acompanha a medida quando a ordem é trocada pelo veio', () => {
+    const [piece] = analyzeText('2 peças 400x800x18mm veio no maior fita 1 lado maior', makeNextId()).pieces;
+
+    expect(piece!.compr).toBe(800);
+    expect(piece!.fita).toEqual({ c1: true, c2: false, l1: false, l2: false });
+  });
+});

@@ -279,7 +279,9 @@ const EDGE_PUNCTUATION_RE = /^[\s.,;:\-–—]+|[\s.,;:]+$/g;
 
 /** Texto de Função limpo: sem palavras de enchimento ("de", "pro", "c/") nem pontuação nas pontas. */
 function cleanFuncaoText(text: string): string {
-  return stripFillers(text).replace(EDGE_PUNCTUATION_RE, '').trim();
+  // O "mm" sobra da espessura colada na medida ("553x606x18mm") e o emoji vem de lista copiada do celular.
+  const withoutNoise = text.replace(/\p{Extended_Pictographic}\uFE0F?/gu, ' ').replace(/^\s*mm\b/i, ' ');
+  return stripFillers(withoutNoise).replace(EDGE_PUNCTUATION_RE, '').trim();
 }
 
 /**
@@ -327,6 +329,27 @@ export interface BuildPieceResult {
   inlineThicknessMm: number | null;
 }
 
+/** "veio no maior", "veios no menor", "veio do lado maior": o sentido do veio da peça. */
+const GRAIN_DIRECTION_RE =
+  /\bveios?\s*(?:(?:no|na|do|da|nos|nas|pro|para|em|é|e)\s+)?(?:(?:lado|sentido)\s+(?:(?:o|do|no)\s+)?)?(maior|menor)\b/i;
+
+/** Tira a indicação de veio do prefixo/sufixo e devolve o que ela dizia (se dizia). */
+export function extractGrainDirection(
+  prefix: string,
+  suffix: string,
+): { direction: 'maior' | 'menor' | null; prefix: string; suffix: string } {
+  let direction: 'maior' | 'menor' | null = null;
+  const strip = (text: string): string => {
+    const match = text.match(GRAIN_DIRECTION_RE);
+    if (!match) return text;
+    direction = match[1]!.toLowerCase() as 'maior' | 'menor';
+    return text.replace(match[0], ' ').replace(/\s{2,}/g, ' ').trim();
+  };
+  const newSuffix = strip(suffix);
+  const newPrefix = strip(prefix);
+  return { direction, prefix: newPrefix, suffix: newSuffix };
+}
+
 /**
  * Monta o objeto de peça a partir de um resultado de tryMatchPieceLine e
  * do contexto (material/complemento/função/fita/espessura) em vigor.
@@ -345,10 +368,23 @@ export function buildPieceFromMatch(
   suffix: string,
   ctx: ParseContext,
 ): BuildPieceResult {
-  const comprimento = toNumber(dimensionMatch[1]!);
-  const largura = toNumber(dimensionMatch[3]!);
-  const fitaNoComprimento = !!dimensionMatch[2]; // "fita" colada ao 1º número
-  const fitaNaLargura = !!dimensionMatch[4]; // "fita" colada ao 2º número
+  let comprimento = toNumber(dimensionMatch[1]!);
+  let largura = toNumber(dimensionMatch[3]!);
+  let fitaNoComprimento = !!dimensionMatch[2]; // "fita" colada ao 1º número
+  let fitaNaLargura = !!dimensionMatch[4]; // "fita" colada ao 2º número
+
+  // "veio no maior" / "veio no menor": o comprimento é a medida que corre no sentido
+  // do veio. Tirado do texto ANTES de tudo (senão "no menor" é lido como fita) e a
+  // ordem das medidas é ajustada se vier trocada.
+  const grain = extractGrainDirection(prefix, suffix);
+  prefix = grain.prefix;
+  suffix = grain.suffix;
+  let grainSwapped = false;
+  if (grain.direction && (grain.direction === 'maior') === (comprimento < largura) && comprimento !== largura) {
+    [comprimento, largura] = [largura, comprimento];
+    [fitaNoComprimento, fitaNaLargura] = [fitaNaLargura, fitaNoComprimento];
+    grainSwapped = true;
+  }
   let inlineThickness = dimensionMatch[5] != null ? toNumber(dimensionMatch[5]) : null;
 
   // O "terceiro número" capturado acima não é uma espessura embutida
@@ -510,7 +546,12 @@ export function buildPieceFromMatch(
     note: isOverride ? (fitaNote || suffix || tailPhrase).trim().replace(/^[\s,;:.\-–]+/, '') : '',
   };
   const cmDecimals = cmDecimalsOf(dimensionMatch[1]!, dimensionMatch[3]!);
-  if (cmDecimals) piece.cmDecimals = cmDecimals;
+  if (cmDecimals) {
+    piece.cmDecimals = grainSwapped ? { ...cmDecimals, compr: cmDecimals.larg, larg: cmDecimals.compr } : cmDecimals;
+  }
+  if (grainSwapped) {
+    piece.assumptions = ['veio no ' + grain.direction + ': medida ' + grain.direction + ' primeiro (ordem trocada)'];
+  }
   if (assumedOneSideMajor) piece.assumptions = ['"um lado" lido como 1 lado maior'];
 
   return {

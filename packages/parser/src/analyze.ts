@@ -13,8 +13,10 @@ import {
   THICKNESS_ONLY_RE,
   THICKNESS_WITH_TRAILING_MATERIAL_RE,
   stripTrailingAcknowledgement,
+  BOARD_THICKNESS_NAME_HEADER_RE,
   PECAS_HEADER_RE,
   GENERIC_THICKNESS_HEADER_RE,
+  FILAMENTO_HEADER_RE,
   BARE_THICKNESS_HEADER_RE,
   NAME_ONLY_LINE_RE,
   DISCARD_LABELS,
@@ -39,6 +41,12 @@ import {
   extractStatedTotal,
   stripMeasureUnits,
   resolveThreeNumberLines,
+  normalizeCardSummary,
+  normalizeDiagramBlocks,
+  normalizeMaterialIntro,
+  normalizeMeterNotation,
+  normalizeSpacedGridTable,
+  normalizeStrayTimes,
   normalizeThicknessUnitTypos,
 } from './text-normalize.js';
 import { parseFitamentoPhrase } from './fitamento.js';
@@ -49,7 +57,7 @@ import {
 } from './fita-codes.js';
 import { parseFitaByDimensionLine, applyFitaByDimensionRules } from './fita-by-dimension.js';
 import type { FitaByDimensionRule } from './fita-by-dimension.js';
-import { classifyHeaderLine, extractAboveDeclaration, extractHeaderInfo } from './header.js';
+import { classifyHeaderLine, extractAboveDeclaration, extractHeaderInfo, splitFurnitureNumberPrefix } from './header.js';
 import {
   isMarkdownTableSeparatorLine,
   parseMarkdownTableHeader,
@@ -93,6 +101,10 @@ import type {
  * seguido de uma nota de fita entre parênteses: "Nichos:", "Portas:  (todas
  * fitado 4 lados )".
  */
+/** Linha solta que é conversa, não nome de material (ver pieceContext). */
+const NOT_A_MATERIAL_NAME_RE =
+  /^(?:bom\s+dia|boa\s+(?:tarde|noite)|ol[aá]|oi|obrigad[oa]|segue|lista|pedido|or[cç]amento|cliente|corte|pe[cç]as?)\b/i;
+
 /**
  * Rótulo de seção terminado em ponto, com o material opcional depois:
  * "Laterias. Naval", "Base. Naval.", "Portas.", "Portas .". Só vale quando a
@@ -131,6 +143,8 @@ const NON_SECTION_LABELS = [
   'cliente',
   'data',
   'medidas',
+  'resumo',
+  'resumo do corte',
 ];
 
 /**
@@ -159,6 +173,8 @@ export function analyzeText(
   let currentMaterial = '';
   let currentFitamentoType: FitamentoType | null = null;
   let currentThickness: number | null = null;
+  /** Material com duas espessuras possíveis ("3 mm ou 6 mm"): cada peça nova avisa qual foi usada. */
+  let currentThicknessOptions: number[] | null = null;
   let currentComplemento = '';
   let currentFuncao = '';
   let materialMentioned = false;
@@ -184,6 +200,8 @@ export function analyzeText(
    * parte do tempo; só é preenchido entre essas duas linhas.
    */
   let pendingMaterialName: string | null = null;
+  /** Ver o cálculo logo antes da leitura linha a linha. */
+  let bareNamesAreMaterials = false;
 
   // Peças/itens de conferência que ainda esperam por material, fita ou
   // espessura declarados mais abaixo na mensagem.
@@ -225,6 +243,20 @@ export function analyzeText(
    * a cor do bloco atual com a espessura citada.
    */
   const declaredMaterials: { material: string; thickness: number }[] = [];
+
+  /**
+   * Contexto para uma peça de linha comum. Um nome solto na linha de cima
+   * ("Branco", "Riviera"), sem espessura, vale como o material dela: sem isso
+   * ele ficava esperando uma linha de espessura que nunca vinha e a peça saía
+   * sem material. Só vale quando a lista é feita desses blocos (ver
+   * bareNamesAreMaterials): um título solto no topo ("Plano de corte") não é material.
+   */
+  function pieceContext(): ParseContext {
+    if (bareNamesAreMaterials && pendingMaterialName && !NOT_A_MATERIAL_NAME_RE.test(pendingMaterialName)) {
+      setNewMaterial(pendingMaterialName, null, null);
+    }
+    return snapshotContext();
+  }
 
   function snapshotContext(): ParseContext {
     return {
@@ -280,6 +312,7 @@ export function analyzeText(
     if (thicknessVal != null)
       declaredMaterials.push({ material: materialText, thickness: thicknessVal });
     pendingMaterialName = null;
+    currentThicknessOptions = null;
     pendingMaterial.forEach((entry) => {
       entry.material = materialText;
     });
@@ -307,6 +340,15 @@ export function analyzeText(
     materialMentioned = true;
   }
 
+  /** Peça de um material com duas espessuras possíveis: avisa na conferência qual foi usada. */
+  function noteThicknessOptions(piece: RawPiece): void {
+    if (!currentThicknessOptions || piece.thicknessMm !== currentThickness) return;
+    addAssumption(
+      piece,
+      'espessura: a lista diz ' + currentThicknessOptions.map((n) => n + ' mm').join(' ou ') + '; usei ' + currentThickness + ' mm',
+    );
+  }
+
   /** Constrói e registra uma peça a partir de um resultado de tryMatchPieceLine já validado. */
   function addSinglePiece(match: PieceMatch, ctx: ParseContext): void {
     pendingMaterialName = null;
@@ -318,6 +360,7 @@ export function analyzeText(
       ctx,
     );
     built.piece.id = nextId();
+    noteThicknessOptions(built.piece);
     pieces.push(built.piece);
     if (built.explicitFita) perPieceFitaSeen = true;
     if (
@@ -384,6 +427,7 @@ export function analyzeText(
     if (overrides?.thicknessMm != null) piece.thicknessMm = overrides.thicknessMm;
     if (overrides?.customFita) piece.customFita = overrides.customFita;
     piece.id = nextId();
+    noteThicknessOptions(piece);
     pieces.push(piece);
 
     if (!piece.material) pendingMaterial.push(piece);
@@ -427,10 +471,10 @@ export function analyzeText(
   // Expande uma lista "1pc96*65. 1pc192*65. ..." (tudo numa única linha,
   // separada por ponto) em uma linha por peça, antes de mais nada — o resto
   // da função processa cada peça normalmente a partir daqui.
-  const { text: textWithoutTotal, total: statedTotal } = extractStatedTotal(text);
+  const { text: textWithoutTotal, total: statedTotal } = extractStatedTotal(normalizeCardSummary(normalizeDiagramBlocks(normalizeMaterialIntro(normalizeSpacedGridTable(text)))));
   const { text: textWithoutUnits, unitFactor: measureUnitFactor } = stripMeasureUnits(
     normalizeDotAfterQuantity(
-      stripWhatsAppExportPrefixes(normalizeThicknessUnitTypos(textWithoutTotal)),
+      stripWhatsAppExportPrefixes(normalizeStrayTimes(normalizeMeterNotation(normalizeThicknessUnitTypos(textWithoutTotal)))),
     ),
   );
   const {
@@ -441,6 +485,19 @@ export function analyzeText(
   const expandedText = expandPcSeparatedPieces(
     joinSplitQuantityLines(mergeMdfThicknessAndColorLines(textResolved)),
   );
+
+  // Lista em blocos ("branco" / peças / "Riviera" / peças): 2 ou mais nomes soltos,
+  // cada um com uma peça logo na linha de baixo, são cabeçalhos de material.
+  const textLines = expandedText.split('\n').map((l) => l.trim());
+  bareNamesAreMaterials =
+    textLines.filter(
+      (l, i) =>
+        NAME_ONLY_LINE_RE.test(l) &&
+        !NOT_A_MATERIAL_NAME_RE.test(l) &&
+        classifyHeaderLine(l) === 'unknown' &&
+        i + 1 < textLines.length &&
+        tryMatchPieceLine(textLines[i + 1]!) != null,
+    ).length >= 2;
 
   expandedText.split('\n').forEach((rawLine) => {
     // Marcador de lista ("* 4 peças ...", "• ...", "- ...") — só quando
@@ -455,6 +512,13 @@ export function analyzeText(
     // extenso nunca fica no começo da linha (onde QUANTITY_RE espera um
     // dígito) e a peça inteira não é reconhecida.
     line = normalizeLeadingNumberWord(stripGreetingPrefix(line)).replace(CUT_VERB_PREFIX_RE, '');
+
+    // "3801800=1": as duas medidas coladas, sem o "x" (380 x 1800?). Não dá para adivinhar onde
+    // separar: vai para a conferência em vez de sumir da lista em silêncio.
+    if (/^\d{6,}\s*=\s*\d+$/.test(line)) {
+      pushDiscarded(line);
+      return;
+    }
 
     // Tabela em formato Markdown (delimitada por "|", ver
     // markdown-table.ts) ou colada de planilha (delimitada por tabulação,
@@ -647,7 +711,7 @@ export function analyzeText(
         pushDiscarded(line);
         return;
       }
-      addDimensionFirstPiece(dimensionFirstMatch, snapshotContext());
+      addDimensionFirstPiece(dimensionFirstMatch, pieceContext());
       if (fitaCodes.length > 0) applyFitaCodesToPiece(pieces[pieces.length - 1]!, fitaCodes);
       return;
     }
@@ -658,7 +722,7 @@ export function analyzeText(
         pushDiscarded(line);
         return;
       }
-      addDimensionFirstPiece(pcAsteriskMatch, snapshotContext());
+      addDimensionFirstPiece(pcAsteriskMatch, pieceContext());
       if (fitaCodes.length > 0) applyFitaCodesToPiece(pieces[pieces.length - 1]!, fitaCodes);
       return;
     }
@@ -695,7 +759,7 @@ export function analyzeText(
           return;
         }
 
-        addSinglePiece(match, snapshotContext());
+        addSinglePiece(match, pieceContext());
         if (fitaCodes.length > 0) applyFitaCodesToPiece(pieces[pieces.length - 1]!, fitaCodes);
         return;
       }
@@ -836,6 +900,16 @@ export function analyzeText(
     if (/mdf/i.test(line)) {
       const headerInfo = extractHeaderInfo(line);
       setNewMaterial(headerInfo.material, headerInfo.fitamento, headerInfo.thickness);
+      // "MDF de 06 mm branco. Fundo.": o que vem depois do nome é o papel das peças.
+      if (headerInfo.funcao) currentFuncao = headerInfo.funcao;
+      currentThicknessOptions = headerInfo.thicknessOptions ?? null;
+      return;
+    }
+
+    // "FRAPÊ DE 15MM FILAMENTO ABS": material, espessura e o tipo de fita (que não entra no nome).
+    const filamentoHeaderMatch = line.match(FILAMENTO_HEADER_RE);
+    if (filamentoHeaderMatch) {
+      setNewMaterial(filamentoHeaderMatch[1]!.trim(), null, toNumber(filamentoHeaderMatch[2]!));
       return;
     }
 
@@ -849,6 +923,13 @@ export function analyzeText(
       return;
     }
 
+    // "COMPENSADO 15mm NAVAL": tipo de chapa, espessura e acabamento; o nome fica sem a espessura.
+    const boardHeaderMatch = line.match(BOARD_THICKNESS_NAME_HEADER_RE);
+    if (boardHeaderMatch) {
+      setNewMaterial(boardHeaderMatch[1]! + ' ' + boardHeaderMatch[3]!.trim(), null, toNumber(boardHeaderMatch[2]!));
+      return;
+    }
+
     // Cabeçalho ainda mais genérico, sem palavra-marcador nenhuma (ex:
     // "cinza jazz 18 mm" — só a cor do MDF e a espessura). Testado por
     // último entre os cabeçalhos porque não tem nenhuma palavra-chave para
@@ -858,6 +939,17 @@ export function analyzeText(
       // A palavra de acabamento depois da espessura ("Branco 6mm comum") faz
       // parte do nome do material.
       const finish = genericHeaderMatch[3] ? ' ' + genericHeaderMatch[3] : '';
+      // "Móvel 02 Gianduia de 15 mm": o móvel (com número) é o Complemento e o
+      // resto é o material.
+      const furniture = splitFurnitureNumberPrefix(genericHeaderMatch[1]!.trim());
+      if (furniture) {
+        const bareName = furniture.material.replace(/\s+d[eo]?$/i, '').trim();
+        const material = /\bmdf\b/i.test(bareName) || !/\bmdf\b/i.test(text) ? bareName : 'MDF ' + bareName;
+        setNewMaterial(material + finish, null, toNumber(genericHeaderMatch[2]!));
+        currentComplemento = furniture.complemento;
+        currentFuncao = '';
+        return;
+      }
       setNewMaterial(
         genericHeaderMatch[1]!.trim() + finish,
         null,

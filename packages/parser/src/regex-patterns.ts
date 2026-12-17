@@ -42,7 +42,7 @@ export const QUANTITY_RE = new RegExp('^(\\d+)\\s*(' + QUANTITY_MARKER_WORDS + '
  * "fita" faz parte de "fitado", não é a marcação de fita no número.
  */
 export const DIMENSIONS_RE =
-  /(\d+(?:[.,']\d+)?)\s*(fita(?=\s*(?:x|×|pro)))?\s*(?:x|×|pro|\/|\*)\s*(\d+(?:[.,']\d+)?)\s*(fita(?![a-zà-öø-ÿ]))?(?:\s*(?:x|×|pro|\*)?\s*(\d+(?:[.,']\d+)?))?/i;
+  /(\d+(?:[.,']\d+)?)\.?\s*(fita(?=\s*(?:x|×|pro)))?\s*(?:x|×|pro|\/|\*)\s*(\d+(?:[.,']\d+)?)\s*(fita(?![a-zà-öø-ÿ]))?(?:\s*(?:x|×|pro|\*)?\s*(\d+(?:[.,']\d+)?))?/i;
 
 /**
  * Igual a DIMENSIONS_RE, mas sem aceitar "/" como separador.
@@ -51,7 +51,7 @@ export const DIMENSIONS_RE =
  * seria lida como uma peça de 1x4.
  */
 export const DIMENSIONS_NO_SLASH_RE =
-  /(\d+(?:[.,']\d+)?)\s*(fita(?=\s*(?:x|×|pro)))?\s*(?:x|×|pro|\*)\s*(\d+(?:[.,']\d+)?)\s*(fita(?![a-zà-öø-ÿ]))?(?:\s*(?:x|×|pro|\*)?\s*(\d+(?:[.,']\d+)?))?/i;
+  /(\d+(?:[.,']\d+)?)\.?\s*(fita(?=\s*(?:x|×|pro)))?\s*(?:x|×|pro|\*)\s*(\d+(?:[.,']\d+)?)\s*(fita(?![a-zà-öø-ÿ]))?(?:\s*(?:x|×|pro|\*)?\s*(\d+(?:[.,']\d+)?))?/i;
 
 /**
  * Formato alternativo, com as medidas ANTES da quantidade e separadas dela
@@ -252,6 +252,16 @@ export const NAME_ONLY_LINE_RE = /^[a-zà-öø-ÿ][a-zà-öø-ÿ\s]{1,29}$/i;
 export const PECAS_HEADER_RE = new RegExp('^(?:' + QUANTITY_MARKER_WORDS + ')\\s+(\\d+)\\s*mm\\s+(.+)$', 'i');
 
 /**
+ * Cabeçalho com o tipo de chapa, a espessura NO MEIO e o acabamento/nome depois:
+ * "COMPENSADO 15mm NAVAL", "Compensado 15mm Naval". Sem "MDF" no texto, e a
+ * espessura não fica no fim da linha (GENERIC_THICKNESS_HEADER_RE) nem depois
+ * de uma palavra de quantidade (PECAS_HEADER_RE). Só vale para tipos de chapa
+ * conhecidos, para não confundir com uma frase qualquer. Grupos: tipo, espessura, resto.
+ */
+export const BOARD_THICKNESS_NAME_HEADER_RE =
+  /^(compensad[oa]|mdp|aglomerad[oa]|madeirit[e]?|osb|hdf|eucatex|laminad[oa])\s+(\d+(?:[.,]\d+)?)\s*mm\s+([a-zà-öø-ÿ][a-zà-öø-ÿ\s]{0,29})\.?$/i;
+
+/**
  * Cabeçalho de material sem "MDF" e sem nenhuma palavra de quantidade na
  * frente — só o nome/cor do material seguido da espessura, terminando a
  * linha (ex: "cinza jazz 18 mm", "branco tx 15mm"). Mais genérico que
@@ -339,3 +349,11 @@ export const PIECE_SEPARATOR_RE = new RegExp(
   '[;,]\\s*(?=\\d+\\s*(?:' + QUANTITY_MARKER_WORDS + ')?\\.?\\s*[=\\-])',
   'i',
 );
+
+/**
+ * Cabeçalho de material com o tipo de fita ("filamento") no fim:
+ * "PLANO DE CORTE FRAPÊ DE 15MM FILAMENTO ABS", "NOVA IMBUIA 18MM FILAMENTO ABS",
+ * "FRAPÊ DE 15MM FILAMENTO FITA 0,45". O que vem antes de "de Nmm" é o material;
+ * o "filamento ..." do fim é a especificação da fita e não entra no nome.
+ */
+export const FILAMENTO_HEADER_RE = /^(?:plano\s+de\s+corte\s+)?(.+?)\s+(?:de\s+)?(\d+(?:[.,]\d+)?)\s*mm\s+filamento\b.*$/i;

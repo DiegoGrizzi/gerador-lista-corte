@@ -72,6 +72,9 @@ const CODES_BY_TYPE = {
   'maior-dois': ['2M'],
   'menor-um': ['1m'],
   'menor-dois': ['2m'],
+  'maior-um-menor-um': ['1M', '1m'],
+  'maior-dois-menor-um': ['2M', '1m'],
+  'maior-um-menor-dois': ['1M', '2m'],
 } as const;
 
 /** Devolve a regra se a linha tem o formato "medidas: fita" E a frase é uma fita reconhecível; senão null (a linha segue para os outros formatos). */

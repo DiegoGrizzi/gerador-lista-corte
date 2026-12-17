@@ -99,3 +99,56 @@ export async function recognizeWords(tesseractPath: string, lang: string, imageP
     await cleanupTempFile(outputTsvPath);
   }
 }
+
+/**
+ * Lê UMA linha curta de números (ex: a medida "900 x 370" da legenda de um
+ * plano de corte), com só dígitos, ponto, vírgula, "x" e espaço permitidos.
+ * Devolve o texto lido, ou vazio se o Tesseract falhar.
+ */
+export async function recognizeNumberLine(tesseractPath: string, lang: string, imagePath: string): Promise<string> {
+  try {
+    const stdout = await runTesseractCli(tesseractPath, [
+      imagePath,
+      'stdout',
+      '-l',
+      lang,
+      '--psm',
+      '7',
+      '-c',
+      'tessedit_char_whitelist=0123456789.,xX ',
+    ]);
+    return stdout.trim();
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Lê só números (dígitos e ponto) de uma imagem de colunas recortadas, com a
+ * posição de cada um. Serve para as colunas de medida de uma tabela cujo texto
+ * o PDF não traz de forma legível: com só esses caracteres permitidos o
+ * Tesseract não confunde "1500.0" com "45900" nem inventa letras.
+ */
+export async function recognizeDigitWords(tesseractPath: string, imagePath: string): Promise<OcrWord[]> {
+  const outputBase = `${imagePath.replace(/\.[^.]+$/, '')}-digits`;
+  const outputTsvPath = `${outputBase}.tsv`;
+  try {
+    await runTesseractCli(tesseractPath, [
+      imagePath,
+      outputBase,
+      '-l',
+      'eng',
+      '--psm',
+      '6',
+      '-c',
+      'tessedit_char_whitelist=0123456789.',
+      'tsv',
+    ]);
+    const tsv = await fs.readFile(outputTsvPath, 'utf8');
+    return parseWordsFromTsv(tsv);
+  } catch {
+    return [];
+  } finally {
+    await cleanupTempFile(outputTsvPath);
+  }
+}

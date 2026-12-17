@@ -95,6 +95,10 @@ export function finalizePiece(piece: RawPiece): Piece {
     : { c1: false, c2: false, l1: false, l2: false };
   // Código "3L" numa peça fina não tem o que perguntar: ela não leva fita.
   if (!canHaveFita) {
+    // A lista pediu fita nesta peça ("fitar 1 lado de 40 cm") mas ela é fina demais: some, e a conferência avisa.
+    if (piece.customFita && (piece.customFita.c1 || piece.customFita.c2 || piece.customFita.l1 || piece.customFita.l2)) {
+      addAssumption(piece, 'fita pedida, mas peça de ' + piece.thicknessMm + 'mm não leva fita');
+    }
     piece.pendingThreeLados = false;
     // A espessura pode só ter sido conhecida depois de a peça já ter sido marcada.
     delete piece.fitaUnknown;
@@ -125,8 +129,9 @@ export function finalizePiece(piece: RawPiece): Piece {
  */
 export const MIN_PLAUSIBLE_PIECE_MM = 30;
 
-function roundToTenthOfMm(value: number): number {
-  return Math.round(value * 10) / 10;
+function roundMm(value: number): number {
+  // Só tira o ruído da conta em ponto flutuante: 747.25 continua 747.25 (nada de arredondar a medida da peça).
+  return Math.round(value * 1000) / 1000;
 }
 
 /**
@@ -148,17 +153,29 @@ function roundToTenthOfMm(value: number): number {
  * ponto — o resto da peça continua em mm.
  */
 export function convertPieceToMm(piece: Piece, factor: number): void {
-  const comprFactor = factor === 1 && piece.cmDecimals?.compr ? 10 : factor;
-  const largFactor = factor === 1 && piece.cmDecimals?.larg ? 10 : factor;
+  // Medida escrita em metros ("2.20") numa lista em cm: ×1000, não ×10.
+  const metersCompr = factor === 10 && !!piece.cmDecimals?.meters?.compr;
+  const metersLarg = factor === 10 && !!piece.cmDecimals?.meters?.larg;
+  const comprFactor = metersCompr ? 1000 : factor === 1 && piece.cmDecimals?.compr ? 10 : factor;
+  const largFactor = metersLarg ? 1000 : factor === 1 && piece.cmDecimals?.larg ? 10 : factor;
   const decimalAsCm: string[] = [];
-  if (comprFactor !== factor) decimalAsCm.push(piece.compr + ' → ' + roundToTenthOfMm(piece.compr * comprFactor));
-  if (largFactor !== factor) decimalAsCm.push(piece.larg + ' → ' + roundToTenthOfMm(piece.larg * largFactor));
+  const asMeters: string[] = [];
+  if (comprFactor !== factor) (metersCompr ? asMeters : decimalAsCm).push(piece.compr + ' → ' + roundMm(piece.compr * comprFactor));
+  if (largFactor !== factor) (metersLarg ? asMeters : decimalAsCm).push(piece.larg + ' → ' + roundMm(piece.larg * largFactor));
   if (decimalAsCm.length > 0) {
     addAssumption(piece, 'ponto decimal tratado como cm (' + decimalAsCm.join(' e ') + ' mm)');
   }
+  if (asMeters.length > 0) {
+    addAssumption(piece, 'medida em metros no meio de uma lista em cm (' + asMeters.join(' e ') + ' mm)');
+  }
   delete piece.cmDecimals;
-  piece.compr = roundToTenthOfMm(piece.compr * comprFactor);
-  piece.larg = roundToTenthOfMm(piece.larg * largFactor);
+  piece.compr = roundMm(piece.compr * comprFactor);
+  piece.larg = roundMm(piece.larg * largFactor);
+  // A fita "maior/menor" foi calculada com as medidas ainda na unidade original: com uma delas
+  // em metros e a outra em cm, qual lado é o maior muda. Recalcula com as medidas em mm.
+  if ((metersCompr || metersLarg) && !piece.customFita && piece.fitaType && allowsEdgeBanding(piece.thicknessMm)) {
+    piece.fita = resolveFitaFromType(piece.fitaType, piece.compr, piece.larg);
+  }
   applyGrainOrientationRule(piece);
   piece.suspiciouslySmall = piece.compr < MIN_PLAUSIBLE_PIECE_MM || piece.larg < MIN_PLAUSIBLE_PIECE_MM;
 }

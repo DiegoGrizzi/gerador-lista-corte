@@ -39,3 +39,13 @@ export function isDecimalDotMeasure(text: string): boolean {
   if (!/^\d+\.\d+$/.test(text)) return false;
   return !Number.isInteger(toNumber(text));
 }
+
+/**
+ * Medida escrita em metros no meio de uma lista em cm: "2.20", "2,10", "1.71",
+ * "1,03" — um dígito de 1 a 2, o separador e duas ou três casas ("2,185").
+ * Em cm seria uma peça de 2 cm, que não existe; em metros é uma peça de chapa.
+ * Medida com uma casa só ("77.1", "9.7") continua sendo cm decimal.
+ */
+export function isMeterNotation(text: string): boolean {
+  return /^[12][.,]\d{2,3}$/.test(text);
+}

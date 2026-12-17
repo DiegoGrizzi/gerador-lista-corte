@@ -48,6 +48,8 @@ export const ENVIRONMENT_OR_FURNITURE_KEYWORDS = [
   'balcao',
   'home theater',
   'painel de tv',
+  'móvel',
+  'movel',
 ];
 
 /** Palavras que indicam o papel/nome da peça dentro do móvel → campo Função. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseFitamentoPhrase, resolveFitaFromType } from '../src/fitamento.js';
+import { parseFitaBySideDimension, parseFitamentoPhrase, resolveFitaFromType } from '../src/fitamento.js';
 
 describe('parseFitamentoPhrase — "2 lados maior/menor" em algarismo, dentro de uma frase', () => {
   it.each([
@@ -198,5 +198,138 @@ describe('parseFitamentoPhrase — "revestimento" é fitamento', () => {
     ['sem revestimento', 'none-explicit'],
   ])('%s', (text, expected) => {
     expect(parseFitamentoPhrase(text)).toBe(expected);
+  });
+});
+
+const fitaOf = (text: string, comprimento: number, largura: number) => parseFitaBySideDimension(text, comprimento, largura)?.fita ?? null;
+
+describe('parseFitaBySideDimension — "Fita 1 lado 163": a medida diz qual lado leva a fita', () => {
+  it('uma borda do lado do comprimento', () => {
+    expect(fitaOf('Fita 1 lado 163.', 163, 55)).toEqual({ c1: true, c2: false, l1: false, l2: false });
+  });
+
+  it('uma borda do lado da largura', () => {
+    expect(fitaOf('Fita 1 lado 163.', 55, 163)).toEqual({ c1: false, c2: false, l1: true, l2: false });
+  });
+
+  it('dois lados da medida', () => {
+    expect(fitaOf('fitar 2 lados 219', 219, 55)).toEqual({ c1: true, c2: true, l1: false, l2: false });
+    expect(fitaOf('Fita dois lados de 55', 219, 55)).toEqual({ c1: false, c2: false, l1: true, l2: true });
+  });
+
+  it('aceita espaço a mais, vírgula decimal e "um lado" por extenso', () => {
+    expect(fitaOf('Fita  1 lado  50', 50, 55)).toEqual({ c1: true, c2: false, l1: false, l2: false });
+    expect(fitaOf('Fita em um lado de 219,5', 219.5, 39.7)).toEqual({ c1: true, c2: false, l1: false, l2: false });
+  });
+
+  it('peça quadrada: vale o comprimento', () => {
+    expect(fitaOf('Fita 1 lado 60', 60, 60)).toEqual({ c1: true, c2: false, l1: false, l2: false });
+  });
+
+  it('medida que não bate com a peça, ou frase sem medida, devolve null', () => {
+    expect(fitaOf('Fita 1 lado 999', 163, 55)).toBeNull();
+    expect(fitaOf('Fita 1 lado maior', 163, 55)).toBeNull();
+    expect(fitaOf('Fitar 4 lados', 163, 55)).toBeNull();
+  });
+  it('duas partes: "1 lado de 405 e 1 lado de 1480" = uma borda de cada lado', () => {
+    expect(fitaOf('1 lado de 405 e 1 lado de 1480', 405, 1480)).toEqual({ c1: true, c2: false, l1: true, l2: false });
+  });
+
+  it('duas partes: 2 lados de cada medida = os 4 lados', () => {
+    expect(fitaOf('2 lados de 450 e 2 lados de 2680', 450, 2680)).toEqual({ c1: true, c2: true, l1: true, l2: true });
+  });
+
+  it('duas partes com quantidades diferentes: 2 lados de 416 e 1 lado de 2610', () => {
+    expect(fitaOf('2 lados de 416 e 1 lado de 2610', 416, 2610)).toEqual({ c1: true, c2: true, l1: true, l2: false });
+  });
+
+  it('a medida vem na ordem que for: o lado da largura primeiro', () => {
+    expect(fitaOf('1 lado de 1480 e 2 lados de 405', 405, 1480)).toEqual({ c1: true, c2: true, l1: true, l2: false });
+  });
+
+  it('devolve o que sobra da linha sem a frase de fita', () => {
+    expect(parseFitaBySideDimension('(Fita 1 lado de 405) lateral', 405, 55)?.rest).toBe('lateral');
+    expect(parseFitaBySideDimension('1 lado de 405 e 1 lado de 1480', 405, 1480)?.rest).toBe('');
+  });
+
+  it('uma das medidas não bate com a peça: devolve null', () => {
+    expect(fitaOf('1 lado de 405 e 1 lado de 999', 405, 1480)).toBeNull();
+  });
+});
+
+describe('parseFitamentoPhrase — combinações "um lado maior e um menor"', () => {
+  it.each([
+    ['fitar um lado maior e um menor', 'maior-um-menor-um'],
+    ['um lado maior e um menor', 'maior-um-menor-um'],
+    ['2 lados maior e um menor', 'maior-dois-menor-um'],
+    ['fitar dois lados maior e um menor', 'maior-dois-menor-um'],
+    ['um lado maior e 2 menor', 'maior-um-menor-dois'],
+    ['um lado menor e um maior', 'maior-um-menor-um'],
+    ['2 lados menor e um maior', 'maior-um-menor-dois'],
+    ['2 lados maior e 2 menor', 'all'],
+  ])('%s -> %s', (text, expected) => {
+    expect(parseFitamentoPhrase(text)).toBe(expected);
+  });
+
+  it('"maior e maior" não é combinação', () => {
+    expect(parseFitamentoPhrase('um lado maior e um maior')).not.toMatch(/menor/);
+  });
+
+  it('as frases simples continuam como eram', () => {
+    expect(parseFitamentoPhrase('fitar 2 lados maior')).toBe('maior-dois');
+    expect(parseFitamentoPhrase('fitar um lado maior')).toBe('maior-um');
+    expect(parseFitamentoPhrase('fitar 4 lados')).toBe('all');
+  });
+});
+
+describe('resolveFitaFromType — combinações', () => {
+  it('um lado maior e um menor: uma borda de cada par', () => {
+    expect(resolveFitaFromType('maior-um-menor-um', 2200, 80)).toEqual({ c1: true, c2: false, l1: true, l2: false });
+    expect(resolveFitaFromType('maior-um-menor-um', 80, 2200)).toEqual({ c1: true, c2: false, l1: true, l2: false });
+  });
+
+  it('2 lados maior e um menor: o par maior inteiro e uma borda do menor', () => {
+    expect(resolveFitaFromType('maior-dois-menor-um', 2180, 130)).toEqual({ c1: true, c2: true, l1: true, l2: false });
+    expect(resolveFitaFromType('maior-dois-menor-um', 80, 450)).toEqual({ c1: true, c2: false, l1: true, l2: true });
+  });
+
+  it('um lado maior e 2 menor', () => {
+    expect(resolveFitaFromType('maior-um-menor-dois', 450, 80)).toEqual({ c1: true, c2: false, l1: true, l2: true });
+  });
+});
+
+describe('parseFitamentoPhrase — "fitada" sozinho', () => {
+  it.each([
+    ['fitada', 'all'],
+    ['fitadas.', 'all'],
+    ['todas fitadas', 'all'],
+    ['tudo fitado', 'all'],
+    ['Tudo Fitado.', 'all'],
+  ])('%s -> %s', (text, expected) => {
+    expect(parseFitamentoPhrase(text)).toBe(expected);
+  });
+
+  it('"fitada" no meio de uma frase de lados continua valendo o que a frase diz', () => {
+    expect(parseFitamentoPhrase('fitada 2 lados maior')).toBe('maior-dois');
+    expect(parseFitamentoPhrase('fitado um lado maior')).toBe('maior-um');
+  });
+});
+
+describe('parseFitamentoPhrase — "quatro lados" por extenso e "lado maior e menor" sem número', () => {
+  it.each([
+    ['Fita os quatro lados', 'all'],
+    ['fita quatro lados', 'all'],
+    ['Fita os 4 lados', 'all'],
+    ['Fita um lado maior e menor', 'maior-um-menor-um'],
+    ['fitar um lado maior e menor', 'maior-um-menor-um'],
+    ['um lado menor e maior', 'maior-um-menor-um'],
+    ['dois lados maior e menor', 'maior-dois-menor-um'],
+  ])('%s -> %s', (text, expected) => {
+    expect(parseFitamentoPhrase(text)).toBe(expected);
+  });
+
+  it('"um lado maior" e "maior e maior" continuam como eram', () => {
+    expect(parseFitamentoPhrase('Fita um lado maior')).toBe('maior-um');
+    expect(parseFitamentoPhrase('um lado maior e maior')).toBe('maior-um');
   });
 });

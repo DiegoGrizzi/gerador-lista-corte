@@ -1735,3 +1735,49 @@ describe('analyzeText — "qtd--medida x medida" com ponto sobrando e material e
     expect(result.pieces[0]!.material).toBe('');
   });
 });
+
+describe('analyzeText — cabeçalho "COMPENSADO 15mm NAVAL" (foto real)', () => {
+  const LISTA = [
+    'COMPENSADO 15mm NAVAL',
+    '2 -870X450 LATERAIS',
+    '4 -170x140 - REFORÇO FONE',
+    '2- 178X205 SUPERIOR MEDIO',
+    '1 - 365x370 - DIV INTERNAS ENT CORNE',
+    '1- 130X336 - St300',
+    '1- 370X405- FUNDO AMP',
+    '2- 55X405 DIV MESA',
+  ].join('\n');
+
+  it('tira material e espessura do cabeçalho, com a espessura no meio do texto', () => {
+    const result = analyzeText(LISTA, makeNextId());
+
+    expect(result.discarded).toEqual([]);
+    expect(result.materialMentioned).toBe(true);
+    expect(result.pieces).toHaveLength(7);
+    for (const piece of result.pieces) {
+      expect(piece.material).toBe('COMPENSADO NAVAL 15mm');
+      expect(piece.thicknessMm).toBe(15);
+    }
+  });
+
+  it('mantém o nome de cada peça como Função e as medidas como estão', () => {
+    const result = analyzeText(LISTA, makeNextId());
+
+    expect(result.pieces.map((p) => [p.qtd, p.compr, p.larg, p.funcao])).toEqual([
+      [2, 870, 450, 'LATERAIS'],
+      [4, 170, 140, 'REFORÇO FONE'],
+      [2, 178, 205, 'SUPERIOR MEDIO'],
+      [1, 365, 370, 'DIV INTERNAS ENT CORNE'],
+      [1, 130, 336, 'St300'],
+      [1, 370, 405, 'FUNDO AMP'],
+      [2, 55, 405, 'DIV MESA'],
+    ]);
+  });
+
+  it('aceita o acabamento antes da espessura e a cor depois ("Compensado 18 mm branco")', () => {
+    const result = analyzeText(['compensado 18 mm branco', '2 -870X450 LATERAIS'].join('\n'), makeNextId());
+
+    expect(result.pieces[0]!.material).toBe('compensado branco 18mm');
+    expect(result.pieces[0]!.thicknessMm).toBe(18);
+  });
+});

@@ -134,17 +134,27 @@ export async function readPlaniListPage(
   const head = words.find((w) => /^Quantidad/.test(text(w)));
   if (!head) return null;
   const header = (name: string): OcrWord | undefined => words.find((w) => text(w) === name && sameLine(w, head));
-  const desc = header('Descrição');
+  // "Descrição" aparece duas vezes na linha: a da coluna do nome (à esquerda da quantidade) e a de
+  // "Descrição da fita de borda" (à direita). O OCR pode perder a primeira.
+  const descs = words.filter((w) => text(w) === 'Descrição' && sameLine(w, head)).sort((a, b) => a.left - b.left);
+  const desc = descs.find((w) => w.left < head.left);
   const dim = header('Dimensão');
   const borda = header('Borda');
   const veio = header('Veio');
   const mat = header('Matéria-prima');
-  // "Descrição da fita de borda": a segunda "Descrição" da linha.
-  const fitaHead = words.filter((w) => text(w) === 'Descrição' && sameLine(w, head)).sort((a, b) => a.left - b.left)[1];
-  if (!desc || !dim || !borda || !fitaHead || !veio || !mat) return null;
+  const fitaHead = descs.find((w) => w.left > head.left);
+  if (!dim || !borda || !fitaHead || !veio || !mat) return null;
+
+  // O OCR às vezes não lê a palavra "Descrição" do começo (fica colada a "Cliente:" na 1ª página):
+  // a coluna então começa no código da primeira peça ("5095-Distanciador"), que é o que importa.
+  const codeLefts = words
+    .filter((w) => w.left < head.left && w.top > head.top + head.height && /^\d+-/.test(w.text))
+    .map((w) => w.left);
+  const nameLeft = desc ? desc.left : codeLefts.length > 0 ? Math.min(...codeLefts) : null;
+  if (nameLeft == null) return null;
 
   const cols: Record<'name' | 'qty' | 'dim' | 'mat', Column> = {
-    name: { left: desc.left - 2, right: head.left - 2 },
+    name: { left: nameLeft - 2, right: head.left - 2 },
     qty: { left: head.left - 2, right: dim.left - 2 },
     dim: { left: dim.left - 2, right: borda.left - 6 },
     mat: { left: mat.left - 2, right: Infinity },
@@ -186,7 +196,7 @@ export async function readPlaniListPage(
         .map((w) => w.text)
         .join(' ');
 
-    const name = join(cols.name).replace(/^\d+-/, '').replace(/(^|\s)[-—–_|]+(?=\s|$)/g, '$1').replace(/\s+/g, ' ').trim();
+    const name = join(cols.name).replace(/^\d+-/, '').replace(/(^|\s)[-—–_|]+(?=\s|$)/g, '$1').replace(/\s+/g, ' ').replace(/[\s;,.:]+$/, '').trim();
     const qtyText = join(cols.qty);
     const qty = digitQty?.get(index) ?? (/^\d+$/.test(qtyText) ? Number(qtyText) : NaN);
     const dimension = DIMENSION_RE.exec(join(cols.dim));

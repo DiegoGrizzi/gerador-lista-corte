@@ -158,6 +158,22 @@ describe('readPlaniListPage', () => {
     ]);
   });
 
+  it('lê a página mesmo quando o OCR perde a palavra "Descrição" do começo do cabeçalho (1ª página, colada a "Cliente:")', async () => {
+    const { words, image } = await listPage();
+    const semDescricao = words.filter((w) => !(w.text === 'Descrição' && w.left < 100));
+    const result = await readPlaniListPage(semDescricao, 842, image);
+    expect(result?.rows).toEqual([
+      'Tampo Linear Reto\t20\t2300\t550\tMDF Grafite 15mm\t✓\t✓\t✓\t✓',
+      'Tampo Reto\t1\t100\t550\tMDF Grafite 15mm\t\t\t✓\t',
+    ]);
+  });
+
+  it('tira a pontuação que o OCR deixa no fim do nome ("Rodapé ,", "Móvel) ;")', async () => {
+    const { words, image } = await listPage();
+    const result = await readPlaniListPage([...words, word(';', 100, 108.2)], 842, image);
+    expect(result?.rows?.[1]).toMatch(/^Tampo Reto\t1\t/);
+  });
+
   it('sem leitor de dígitos e com a quantidade ilegível, pula a linha em vez de inventar', async () => {
     const { words, image } = await listPage();
     const result = await readPlaniListPage(

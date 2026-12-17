@@ -13,6 +13,7 @@ import {
   THICKNESS_ONLY_RE,
   THICKNESS_WITH_TRAILING_MATERIAL_RE,
   stripTrailingAcknowledgement,
+  BOARD_THICKNESS_NAME_HEADER_RE,
   PECAS_HEADER_RE,
   GENERIC_THICKNESS_HEADER_RE,
   FILAMENTO_HEADER_RE,
@@ -919,6 +920,13 @@ export function analyzeText(
     const pecasHeaderMatch = line.match(PECAS_HEADER_RE);
     if (pecasHeaderMatch) {
       setNewMaterial(pecasHeaderMatch[2]!.trim(), null, toNumber(pecasHeaderMatch[1]!));
+      return;
+    }
+
+    // "COMPENSADO 15mm NAVAL": tipo de chapa, espessura e acabamento; o nome fica sem a espessura.
+    const boardHeaderMatch = line.match(BOARD_THICKNESS_NAME_HEADER_RE);
+    if (boardHeaderMatch) {
+      setNewMaterial(boardHeaderMatch[1]! + ' ' + boardHeaderMatch[3]!.trim(), null, toNumber(boardHeaderMatch[2]!));
       return;
     }
 

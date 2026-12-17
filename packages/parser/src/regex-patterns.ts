@@ -252,6 +252,16 @@ export const NAME_ONLY_LINE_RE = /^[a-zà-öø-ÿ][a-zà-öø-ÿ\s]{1,29}$/i;
 export const PECAS_HEADER_RE = new RegExp('^(?:' + QUANTITY_MARKER_WORDS + ')\\s+(\\d+)\\s*mm\\s+(.+)$', 'i');
 
 /**
+ * Cabeçalho com o tipo de chapa, a espessura NO MEIO e o acabamento/nome depois:
+ * "COMPENSADO 15mm NAVAL", "Compensado 15mm Naval". Sem "MDF" no texto, e a
+ * espessura não fica no fim da linha (GENERIC_THICKNESS_HEADER_RE) nem depois
+ * de uma palavra de quantidade (PECAS_HEADER_RE). Só vale para tipos de chapa
+ * conhecidos, para não confundir com uma frase qualquer. Grupos: tipo, espessura, resto.
+ */
+export const BOARD_THICKNESS_NAME_HEADER_RE =
+  /^(compensad[oa]|mdp|aglomerad[oa]|madeirit[e]?|osb|hdf|eucatex|laminad[oa])\s+(\d+(?:[.,]\d+)?)\s*mm\s+([a-zà-öø-ÿ][a-zà-öø-ÿ\s]{0,29})\.?$/i;
+
+/**
  * Cabeçalho de material sem "MDF" e sem nenhuma palavra de quantidade na
  * frente — só o nome/cor do material seguido da espessura, terminando a
  * linha (ex: "cinza jazz 18 mm", "branco tx 15mm"). Mais genérico que

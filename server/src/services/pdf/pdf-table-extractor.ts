@@ -26,6 +26,7 @@ import fs from 'node:fs/promises';
 import sharp from 'sharp';
 
 import { cleanupTempFile, writeTempImage } from '../temp-file.js';
+import { readCutListTablePage } from './cut-list-table.js';
 import { colorFromFileName, cutPlanRowsToText, readCutPlanPage } from './cutplan-report.js';
 import { cleanModelarTable } from './modelar-table.js';
 import {
@@ -290,6 +291,8 @@ export async function extractPdfTableText(
   const manualRows: string[] = [];
   const manualState = newManualState();
   const plainTextBlocks = new Set<number>();
+  // Projeto de móvel com a tabela "Plano de corte para a loja": vistas e furação não são peças e saem do resultado.
+  const cutListRows: string[] = [];
   // Relatório do CutList Optimizer (imagem): a lista está na página 1 e as demais dizem o material de cada chapa.
   const cutlistState = newCutlistState();
 
@@ -315,6 +318,12 @@ export async function extractPdfTableText(
       const manual = readManualPage(nativeWords, nativePages[i]?.pageWidth ?? 0, manualState);
       if (manual) {
         manualRows.push(...manual.rows);
+        continue;
+      }
+      // Tabela "Cód. Peça Qtd Medida (mm) Fita", com o material no título em cima.
+      const cutList = readCutListTablePage(nativeWords);
+      if (cutList) {
+        cutListRows.push(...cutList.rows);
         continue;
       }
       // Plano de corte do DinaBox (uma chapa por página, tabela "C Q E Nome A L F").
@@ -422,9 +431,10 @@ export async function extractPdfTableText(
     }
   }
 
-  if (manualRows.length > 0) {
+  const projectRows = [...manualRows, ...cutListRows];
+  if (projectRows.length > 0) {
     for (const index of [...plainTextBlocks].sort((a, b) => b - a)) tableBlocks.splice(index, 1);
-    tableBlocks.push([PLANI_LIST_HEADER, ...manualRows].join('\n'));
+    tableBlocks.push([PLANI_LIST_HEADER, ...projectRows].join('\n'));
   }
   const cutlistRows = cutlistOptimizerRows(cutlistState);
   if (cutlistRows.length > 0) tableBlocks.push([CUTLIST_OPTIMIZER_HEADER, ...cutlistRows].join('\n'));

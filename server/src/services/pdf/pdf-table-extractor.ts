@@ -50,6 +50,7 @@ import {
 import { budgetRowsToText, readCorteCloudBudgetPage, type BudgetRow } from './cortecloud-budget.js';
 import { dinaboxRowsWithFita } from './dinabox-fita.js';
 import { newManualState, readManualPage } from './manual-corte.js';
+import { CUTLIST_OPTIMIZER_HEADER, cutlistOptimizerRows, newCutlistState, readCutlistOptimizerPage } from './cutlist-optimizer.js';
 import { readDinaboxPage } from './dinabox-sheets.js';
 import { PLANI_LIST_HEADER, readPlaniListPage } from './plani-list.js';
 import { extractPlaniPageEdges, type PlaniPageEdges } from './plani-edges.js';
@@ -289,6 +290,8 @@ export async function extractPdfTableText(
   const manualRows: string[] = [];
   const manualState = newManualState();
   const plainTextBlocks = new Set<number>();
+  // Relatório do CutList Optimizer (imagem): a lista está na página 1 e as demais dizem o material de cada chapa.
+  const cutlistState = newCutlistState();
 
   for (let i = 0; i < renderedPages.length; i++) {
     const page = renderedPages[i]!;
@@ -393,6 +396,7 @@ export async function extractPdfTableText(
             break;
           }
         }
+        if (readCutlistOptimizerPage(words, cutlistState)) break;
         const planiListText = await readPlaniListFromOcr(
           words,
           correctedPath,
@@ -422,6 +426,8 @@ export async function extractPdfTableText(
     for (const index of [...plainTextBlocks].sort((a, b) => b - a)) tableBlocks.splice(index, 1);
     tableBlocks.push([PLANI_LIST_HEADER, ...manualRows].join('\n'));
   }
+  const cutlistRows = cutlistOptimizerRows(cutlistState);
+  if (cutlistRows.length > 0) tableBlocks.push([CUTLIST_OPTIMIZER_HEADER, ...cutlistRows].join('\n'));
   if (cutPlanRows.length > 0) tableBlocks.push(cutPlanRowsToText(cutPlanRows));
   if (planiListRows.length > 0) tableBlocks.push([PLANI_LIST_HEADER, ...planiListRows].join('\n'));
   if (budgetRows.length > 0) {

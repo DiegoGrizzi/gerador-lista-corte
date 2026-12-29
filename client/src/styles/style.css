@@ -46,11 +46,9 @@ body {
   color: var(--text);
   font-family: var(--sans);
   line-height: 1.5;
-  /* O respiro do rodapé era grande o bastante (80px) pra, sozinho, deixar
-     a página com o estado inicial (sem peças, mensagem vazia) mais alta
-     que a tela em resoluções comuns de notebook — ativando a barra de
-     rolagem vertical sem ter nada de fato pra rolar. */
-  padding: 32px 16px 40px;
+  /* Respiros curtos de propósito: na tela inicial (sem peças) a página tem
+     que caber na janela, sem barra de rolagem (ver também o textarea). */
+  padding: 20px 16px 16px;
 }
 
 .wrap {
@@ -71,7 +69,7 @@ body {
    Cabeçalho da página
    ============================================================================= */
 header {
-  margin-bottom: 28px;
+  margin-bottom: 16px;
 }
 
 .eyebrow {
@@ -331,6 +329,14 @@ textarea {
   resize: none;
   min-height: 220px;
   line-height: 1.55;
+}
+
+/* No computador a caixa de mensagem encolhe junto com a janela: os 524px são
+   o resto da tela inicial. Assim a página não passa da altura do monitor. */
+@media (min-width: 701px) {
+  textarea {
+    min-height: clamp(120px, calc(100vh - 524px), 220px);
+  }
 }
 
 input[type=text]:focus,
@@ -774,7 +780,7 @@ td.check-cell input {
    Rodapé
    ============================================================================= */
 .app-footer {
-  margin-top: 40px;
+  margin-top: 16px;
   padding-top: 16px;
   border-top: 0.5px solid var(--border);
   text-align: center;

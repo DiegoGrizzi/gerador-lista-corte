@@ -26,6 +26,13 @@ export function stripWhatsAppExportPrefixes(text: string): string {
     .join('\n');
 }
 
+/** "(x2) 210,5 x 36" e "(2x) 210,5 x 36": a quantidade entre parênteses na frente das medidas. */
+const PARENTHESIZED_QUANTITY_RE = /^([ \t]*(?:[*•–-][ \t]+)?)\([ \t]*(?:x[ \t]*(\d+)|(\d+)[ \t]*x)[ \t]*\)[ \t]*(?=\d)/gim;
+
+export function normalizeParenthesizedQuantity(text: string): string {
+  return text.replace(PARENTHESIZED_QUANTITY_RE, (_all, lead: string, after?: string, before?: string) => lead + (after ?? before) + ' pç ');
+}
+
 const DOT_AFTER_QUANTITY_RE = new RegExp('^(\\s*\\d+)\\.(?=\\s*(?:' + QUANTITY_MARKER_WORDS + ')\\b)', 'gim');
 
 /** "2.peca 83x40" (ponto digitado no lugar do espaço depois da quantidade) vira "2 peca 83x40". */

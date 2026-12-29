@@ -1840,3 +1840,53 @@ describe('analyzeText — "veio no maior/menor" e fita "3lados 2menor 1maior" (l
     expect(piece!.fita).toEqual({ c1: true, c2: false, l1: false, l2: false });
   });
 });
+
+describe('analyzeText: "(x2)" na frente e uma letra por lado fitado ("Fita 3 M,M,m")', () => {
+  const LISTA = [
+    'Vou mandar 2 Planos de corte:',
+    '',
+    '1º Rafael:',
+    '',
+    'Preto Naval fosco 15mm 2f',
+    '',
+    '(x2) 210,5 x 36 Fita 3 M,M,m',
+    '(x6) 49,6 x 37,5 Fita 4 M,M,m,m',
+    '',
+    'Jalapão 15mm 2f',
+    '',
+    '(x5) 156 x 34 Fita 1 M',
+  ].join('\n');
+
+  it('lê quantidade, medida, material com as faces e a fita de cada peça', () => {
+    const result = analyzeText(LISTA, makeNextId());
+
+    expect(result.discarded).toEqual([]);
+    expect(result.pieces.map((p) => [p.qtd, p.compr, p.larg, p.material])).toEqual([
+      [2, 210.5, 36, 'Preto Naval fosco 2f 15mm'],
+      [6, 49.6, 37.5, 'Preto Naval fosco 2f 15mm'],
+      [5, 156, 34, 'Jalapão 2f 15mm'],
+    ]);
+    expect(result.pieces.map((p) => p.fita)).toEqual([
+      { c1: true, c2: true, l1: true, l2: false },
+      { c1: true, c2: true, l1: true, l2: true },
+      { c1: true, c2: false, l1: false, l2: false },
+    ]);
+  });
+
+  it('"m" minúsculo é o lado menor, mesmo quando a largura é a medida maior', () => {
+    const [a, b] = analyzeText('(2x) 30 x 90 Fita 1 m\n(x1) 30 x 90 fita 2 M', makeNextId()).pieces;
+
+    expect(a!.qtd).toBe(2);
+    expect(a!.fita).toEqual({ c1: true, c2: false, l1: false, l2: false });
+    expect(b!.fita).toEqual({ c1: false, c2: false, l1: true, l2: true });
+  });
+
+  it('a legenda "M = lado maior" não vira peça nem fita das outras', () => {
+    const result = analyzeText('M = lado maior\nm = lado menor\n(x6) = quantidade\n2 pç 80 x 40', makeNextId());
+
+    expect(result.discarded).toEqual([]);
+    expect(result.pieces).toHaveLength(1);
+    expect(result.pieces[0]!.fita).toEqual({ c1: false, c2: false, l1: false, l2: false });
+    expect(result.pieces[0]!.fitaUnknown).toBe(true);
+  });
+});

@@ -45,6 +45,7 @@ import {
   normalizeDiagramBlocks,
   normalizeMaterialIntro,
   normalizeMeterNotation,
+  normalizeParenthesizedQuantity,
   normalizeSpacedGridTable,
   normalizeStrayTimes,
   normalizeThicknessUnitTypos,
@@ -53,6 +54,7 @@ import { parseFitamentoPhrase } from './fitamento.js';
 import {
   extractTrailingFitaCodes,
   extractTrailingFitaSigns,
+  extractTrailingFitaLetters,
   applyFitaCodesToPiece,
 } from './fita-codes.js';
 import { parseFitaByDimensionLine, applyFitaByDimensionRules } from './fita-by-dimension.js';
@@ -101,6 +103,9 @@ import type {
  * seguido de uma nota de fita entre parênteses: "Nichos:", "Portas:  (todas
  * fitado 4 lados )".
  */
+/** Legenda da notação de fita ("M = lado maior", "m: lado menor"): explica as letras, não é fita das peças. */
+const FITA_LEGEND_RE = /^\(?m\)?\s*[=:\-–]\s*(?:lados?\s+)?(?:maior|menor)(?:es)?\.?$/i;
+
 /** Linha solta que é conversa, não nome de material (ver pieceContext). */
 const NOT_A_MATERIAL_NAME_RE =
   /^(?:bom\s+dia|boa\s+(?:tarde|noite)|ol[aá]|oi|obrigad[oa]|segue|lista|pedido|or[cç]amento|cliente|corte|pe[cç]as?)\b/i;
@@ -471,7 +476,7 @@ export function analyzeText(
   // Expande uma lista "1pc96*65. 1pc192*65. ..." (tudo numa única linha,
   // separada por ponto) em uma linha por peça, antes de mais nada — o resto
   // da função processa cada peça normalmente a partir daqui.
-  const { text: textWithoutTotal, total: statedTotal } = extractStatedTotal(normalizeCardSummary(normalizeDiagramBlocks(normalizeMaterialIntro(normalizeSpacedGridTable(text)))));
+  const { text: textWithoutTotal, total: statedTotal } = extractStatedTotal(normalizeCardSummary(normalizeDiagramBlocks(normalizeMaterialIntro(normalizeSpacedGridTable(normalizeParenthesizedQuantity(text))))));
   const { text: textWithoutUnits, unitFactor: measureUnitFactor } = stripMeasureUnits(
     normalizeDotAfterQuantity(
       stripWhatsAppExportPrefixes(normalizeStrayTimes(normalizeMeterNotation(normalizeThicknessUnitTypos(textWithoutTotal)))),
@@ -504,7 +509,7 @@ export function analyzeText(
     // seguido de espaço, pra não confundir com "*negrito*" do WhatsApp nem
     // com um sinal de menos colado a um número.
     let line = stripWhatsAppFormatting(rawLine.trim().replace(/^[*•–-]\s+/, ''));
-    if (!line) return;
+    if (!line || FITA_LEGEND_RE.test(line)) return;
 
     // Saudação solta ("Boa tarde duas laterais...") e quantidade por
     // extenso ("uma", "duas", "cinco"...) — ver text-normalize.ts. Sempre
@@ -651,7 +656,9 @@ export function analyzeText(
     // acaso terminem com algo parecido (ex: "Quarto 2").
     let fitaCodes: string[] = [];
     if (/^\d/.test(line)) {
-      const stripped = extractTrailingFitaCodes(line);
+      // "Fita 3 M,M,m" primeiro: os outros leitores só conhecem os códigos colados ("2M 1m").
+      const letters = extractTrailingFitaLetters(line);
+      const stripped = letters.codes.length > 0 ? letters : extractTrailingFitaCodes(line);
       if (stripped.codes.length > 0) {
         line = stripped.line;
         fitaCodes = stripped.codes;
@@ -938,7 +945,8 @@ export function analyzeText(
     if (genericHeaderMatch) {
       // A palavra de acabamento depois da espessura ("Branco 6mm comum") faz
       // parte do nome do material.
-      const finish = genericHeaderMatch[3] ? ' ' + genericHeaderMatch[3] : '';
+      // O número de faces ("2f") também: "Jalapão 15mm 2f".
+      const finish = [genericHeaderMatch[3], genericHeaderMatch[4]].map((part) => (part ? ' ' + part : '')).join('');
       // "Móvel 02 Gianduia de 15 mm": o móvel (com número) é o Complemento e o
       // resto é o material.
       const furniture = splitFurnitureNumberPrefix(genericHeaderMatch[1]!.trim());

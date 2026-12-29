@@ -61,6 +61,37 @@ export function extractTrailingFitaSigns(line: string): { line: string; codes: s
   return { line: line.slice(0, match.index! + 1).trim(), codes };
 }
 
+/**
+ * Uma letra por lado fitado, depois da palavra "fita": "Fita 3 M,M,m" = 2 lados
+ * maiores e 1 menor; "Fita 1 M" = 1 lado maior (M ≠ m). A contagem, se vier,
+ * tem que bater com as letras ("2 M", com uma letra só, são os 2 lados dela);
+ * senão a linha fica como está.
+ */
+const TRAILING_FITA_LETTERS_RE = /\s*\bfita\s*:?\s+(?:([1-4])\s+)?([Mm](?:\s*[,+]\s*[Mm]){0,3})\s*\.?$/;
+
+export function extractTrailingFitaLetters(line: string): { line: string; codes: string[] } {
+  const none = { line, codes: [] };
+  // "FITA"/"Fita" em qualquer caixa, mas as letras dos lados diferem em caixa.
+  const match = TRAILING_FITA_LETTERS_RE.exec(line.replace(/fita/gi, 'fita'));
+  if (!match) return none;
+  const letters = match[2]!.match(/[Mm]/g)!;
+  const stated = match[1] ? Number(match[1]) : null;
+  let maior = letters.filter((letter) => letter === 'M').length;
+  let menor = letters.length - maior;
+  if (stated != null && stated !== letters.length) {
+    if (letters.length !== 1) return none;
+    maior *= stated;
+    menor *= stated;
+  }
+  // Os 4 lados citados: não importa quais letras foram usadas.
+  if (maior + menor === 4) [maior, menor] = [2, 2];
+  if (maior > 2 || menor > 2) return none;
+  const codes: string[] = [];
+  if (maior > 0) codes.push(maior + 'M');
+  if (menor > 0) codes.push(menor + 'm');
+  return { line: line.slice(0, match.index).trim(), codes };
+}
+
 /** Booleans de um par de bordas (ex: c1/c2) a partir de quantos lados desse par estão fitados (0, 1 ou 2). Quando só 1, é sempre o primeiro (mesma convenção de resolveFitaFromType em fitamento.ts). */
 function pairFromCount(count: number): [boolean, boolean] {
   return [count >= 1, count >= 2];

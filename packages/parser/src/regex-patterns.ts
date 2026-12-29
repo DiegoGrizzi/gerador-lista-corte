@@ -271,7 +271,7 @@ export const BOARD_THICKNESS_NAME_HEADER_RE =
  * cabeçalho, evitando reinterpretar por engano o que já foi tratado antes.
  */
 export const GENERIC_THICKNESS_HEADER_RE =
-  /^(.+?)\s+(\d+(?:[.,]\d+)?)\s*mm(?:\s+(comum|liso|lisa|fosco|fosca|brilhante|texturizado|texturizada|acetinado|acetinada))?\.?$/i;
+  /^(.+?)\s+(\d+(?:[.,]\d+)?)\s*mm(?:\s+(comum|liso|lisa|fosco|fosca|brilhante|texturizado|texturizada|acetinado|acetinada))?(?:\s+([12]\s*(?:f|faces?)))?\.?$/i;
 
 /**
  * Indica que o começo do sufixo é uma palavra de fitamento (sem o número
